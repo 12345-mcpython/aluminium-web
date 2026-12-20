@@ -1,0 +1,5 @@
+rootProject.name = 'web'
+
+// A COMPOSITE BUILD, not a published dependency: `core` substitutes `com.laosun:core`, and core's own settings
+// file pulls in the `aluminium` engine the same way.
+includeBuild('../core')
