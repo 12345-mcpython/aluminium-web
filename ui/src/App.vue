@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api } from './api'
+import ReportView from './ReportView.vue'
 
 const snap = ref(null)
 const roster = ref([])
@@ -1005,6 +1006,11 @@ onMounted(async () => {
     if (snap.value) {
       seenLog = snap.value.log.length
     }
+    // A report link can name its screen: /?view=report opens the captured-battle page directly.
+    const wanted = new URLSearchParams(location.search).get('view')
+    if (wanted === 'report') {
+      view.value = 'report'
+    }
   } catch (failed) {
     error.value = failed.message
   }
@@ -1040,6 +1046,7 @@ onUnmounted(() => {
         <button :disabled="locked" @click="view = 'settings'">设定</button>
         <button :disabled="locked" @click="openGear">装备</button>
         <button :disabled="locked" @click="openSkills">技能</button>
+        <button @click="view = 'report'">战报</button>
       </div>
       <p class="hint">
         打开战斗后按「开始」才真正进行；关闭战斗或战斗结束会直接销毁它，队伍与设定留作下一局。
@@ -1438,6 +1445,8 @@ onUnmounted(() => {
         <button @click="view = 'menu'">返回主界面</button>
       </div>
     </section>
+
+    <ReportView v-else-if="view === 'report'" @back="view = 'menu'" />
 
     <section v-else-if="view === 'battle' && phase === 'ARMED'" class="standby">
       <h1>aluminium</h1>
