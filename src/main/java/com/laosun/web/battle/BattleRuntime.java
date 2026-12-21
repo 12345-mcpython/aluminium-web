@@ -1,6 +1,7 @@
 package com.laosun.web.battle;
 
 import com.laosun.aluminium.battle.EntryMethod;
+import com.laosun.aluminium.data.ExRanks;
 import com.laosun.aluminium.entity.CanHit;
 import com.laosun.aluminium.entity.Character;
 import com.laosun.aluminium.entity.Enemy;
@@ -14,6 +15,7 @@ import com.laosun.aluminium.skill.Skill;
 import com.laosun.core.BattleSession;
 import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AxisView;
+import com.laosun.web.battle.Views.ExRankChoiceView;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.LoadoutView;
 import com.laosun.web.battle.Views.LogView;
@@ -379,6 +381,34 @@ public class BattleRuntime implements DisposableBean {
                 // can still be the active character who enters with a map basic attack.
                 entryMethod = EntryMethod.MAP_ATTACK;
             }
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Equips or removes one party member's 奇缘星魂 for the NEXT battle.
+     *
+     * @param cid the party character id
+     * @param on  whether the EX rank is equipped
+     * @return the screen afterwards
+     */
+    public Snapshot exRank(int cid, boolean on) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (!partyIds().contains(cid)) {
+                throw new IllegalArgumentException("not in the party: " + cid);
+            }
+            if (on && !ExRanks.exists(cid)) {
+                throw new IllegalArgumentException("character " + cid + " has no 奇缘星魂 to equip");
+            }
+            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
+            for (BattleSession.Loadout member : loadouts) {
+                next.add(member.cid() == cid
+                        ? new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), member.relics(), on)
+                        : member);
+            }
+            loadouts = List.copyOf(next);
             return snapshot();
         }));
     }
@@ -780,6 +810,7 @@ public class BattleRuntime implements DisposableBean {
                 partyIds(), PartyPicker.MAX_MEMBERS,
                 techniques(), shownEntrant, shownEntryMethod,
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
+                exRanks(),
                 phase, true);
     }
 
@@ -796,6 +827,7 @@ public class BattleRuntime implements DisposableBean {
                 partyIds(), PartyPicker.MAX_MEMBERS,
                 techniques(), entrant, entryMethod.name(),
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
+                exRanks(),
                 phase, false);
     }
 
@@ -836,7 +868,24 @@ public class BattleRuntime implements DisposableBean {
                     weapon == null ? null : weapon.level(),
                     weapon != null && weapon.promoted(),
                     weapon == null ? null : weapon.rank(),
-                    relics, wireLevels));
+                    relics, wireLevels, member.exRank()));
+        }
+        return out;
+    }
+
+    /** The EX ranks the current party can equip, with their current switch. */
+    private List<ExRankChoiceView> exRanks() {
+        Map<Integer, String> names = new LinkedHashMap<>();
+        for (PartyPicker.Choice choice : PartyPicker.roster()) {
+            names.put(choice.id(), choice.name());
+        }
+        List<ExRankChoiceView> out = new ArrayList<>();
+        for (BattleSession.Loadout member : loadouts) {
+            ExRanks.ExRank rank = ExRanks.of(member.cid());
+            if (rank != null) {
+                out.add(new ExRankChoiceView(member.cid(), names.getOrDefault(member.cid(), "#" + member.cid()),
+                        Names.of(member.cid()), rank.name().chinese(), rank.desc().chinese(), member.exRank()));
+            }
         }
         return out;
     }

@@ -30,6 +30,7 @@ export const api = {
   loadouts: (members) => post('/loadouts', members),
   levels: (levels) => post('/levels', { levels }),
   technique: (cid) => post('/technique', { cid }),
+  exRank: (cid, on) => post('/ex-rank', { cid, on: Boolean(on) }),
   entrant: (cid, method) => post('/entrant', { cid, method }),
   settings: (patch) => post('/settings', patch),
   // Moves in the battle on screen.

@@ -69,6 +69,7 @@ async function applyParty() {
 const applyEnemyLevel = (level) => run(() => api.settings({ enemyLevel: Number(level) }))
 
 const toggleTechnique = (cid) => run(() => api.technique(cid))
+const toggleExRank = (cid, on) => run(() => api.exRank(cid, on))
 const applyEntrant = (cid) => run(() => api.entrant(Number(cid), snap.value.entryMethod))
 const applyEntryMethod = (method) => run(() => api.entrant(snap.value.entrant, method))
 const entryMethodLabel = (method) => (method === 'MAP_ATTACK' ? '地图普攻' : '秘技')
@@ -98,6 +99,7 @@ const chosenSkill = computed(() => skills.value.find((s) => s.slot === chosenSlo
 const maxMembers = computed(() => (snap.value ? snap.value.maxMembers : 3))
 const nextActor = computed(() => (snap.value ? snap.value.nextActor : ''))
 const techniques = computed(() => (snap.value ? snap.value.techniques : []))
+const exRanks = computed(() => (snap.value ? snap.value.exRanks || [] : []))
 const enemyLevels = computed(() => (snap.value ? snap.value.enemyLevels : []))
 const entrantTechniqueOn = computed(() => techniques.value.some((t) => t.cid === snap.value?.entrant && t.on))
 
@@ -477,7 +479,7 @@ function draftFrom(member) {
   for (const slot of slotList.value) {
     relics[slot] = null
   }
-  const next = { cid: member.cid, level: member.level, weapon: null, relics }
+  const next = { cid: member.cid, level: member.level, weapon: null, relics, exRank: Boolean(member.exRank) }
   if (member.weaponId !== null && member.weaponId !== undefined) {
     next.weapon = {
       id: member.weaponId,
@@ -579,6 +581,7 @@ function toRequest(one) {
   return {
     cid: one.cid,
     level: one.level,
+    exRank: Boolean(one.exRank),
     weapon: one.weapon
       ? {
           id: one.weapon.id,
@@ -1124,6 +1127,23 @@ onUnmounted(() => {
           </li>
         </ul>
         <small class="hint">开始战斗时生效。</small>
+      </div>
+      <div v-if="exRanks.length" class="setting">
+        <span>奇缘星魂</span>
+        <ul class="switches">
+          <li v-for="e in exRanks" :key="e.cid">
+            <label :title="e.rankDesc">
+              <input
+                type="checkbox"
+                :checked="e.on"
+                :disabled="busy"
+                @change="toggleExRank(e.cid, $event.target.checked)"
+              />
+              {{ e.nameCn || e.name }} · {{ e.rankName }}
+            </label>
+          </li>
+        </ul>
+        <small class="hint">奇缘星魂独立于普通星魂，开始战斗时生效。</small>
       </div>
       <div class="setting">
         <span>入场者与入场方式</span>

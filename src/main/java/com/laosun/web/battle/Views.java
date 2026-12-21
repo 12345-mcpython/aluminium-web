@@ -199,7 +199,13 @@ public final class Views {
 
     /** What one party member wears, as it comes back on a snapshot. */
     public record LoadoutView(int cid, int level, Integer weaponId, Integer weaponLevel, boolean weaponPromoted,
-                              Integer weaponRank, List<RelicView> relics, Map<String, Integer> skillLevels) {
+                              Integer weaponRank, List<RelicView> relics, Map<String, Integer> skillLevels,
+                              boolean exRank) {
+    }
+
+    /** One party member's equippable 奇缘星魂, for the settings screen. */
+    public record ExRankChoiceView(int cid, String name, String nameCn, String rankName, String rankDesc,
+                                   boolean on) {
     }
 
     /**
@@ -233,6 +239,7 @@ public final class Views {
                            List<TechniqueView> techniques, Integer entrant, String entryMethod,
                            int enemyLevel, List<Integer> enemyLevels,
                            List<LoadoutView> loadouts, boolean unboundedRelics,
+                           List<ExRankChoiceView> exRanks,
                            String phase, boolean locked) {
     }
 
@@ -288,6 +295,10 @@ public final class Views {
     public record TechniqueRequest(int cid) {
     }
 
+    /** Switches one party member's 奇缘星魂 for the next battle. */
+    public record ExRankRequest(int cid, boolean on) {
+    }
+
     /** Chooses the teammate who actually enters and whether by technique or map basic attack. */
     public record EntryRequest(Integer cid, String method) {
     }
@@ -323,7 +334,7 @@ public final class Views {
 
     /** One party member and what they wear, as a request; a null level means the picked level. */
     public record LoadoutRequest(int cid, Integer level, WeaponRequest weapon, List<RelicRequest> relics,
-                                  Map<String, Integer> skillLevels) {
+                                  Map<String, Integer> skillLevels, Boolean exRank) {
     }
 
     /**

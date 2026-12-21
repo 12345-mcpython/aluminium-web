@@ -58,7 +58,8 @@ final class Loadouts {
                         relic.main(), subs));
             }
         }
-        return new BattleSession.Loadout(request.cid(), level, spec, relics);
+        return new BattleSession.Loadout(request.cid(), level, spec, relics,
+                Boolean.TRUE.equals(request.exRank()));
     }
 
     /**

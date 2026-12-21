@@ -3,6 +3,7 @@ package com.laosun.web.battle;
 import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AdvanceRequest;
 import com.laosun.web.battle.Views.EntryRequest;
+import com.laosun.web.battle.Views.ExRankRequest;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.MemberRequest;
 import com.laosun.web.battle.Views.LevelsRequest;
@@ -153,6 +154,11 @@ public class BattleController {
     @PostMapping("/technique")
     public Snapshot technique(@RequestBody TechniqueRequest body) {
         return runtime.technique(body.cid());
+    }
+
+    @PostMapping("/ex-rank")
+    public Snapshot exRank(@RequestBody ExRankRequest body) {
+        return runtime.exRank(body.cid(), body.on());
     }
 
     @PostMapping("/entrant")
