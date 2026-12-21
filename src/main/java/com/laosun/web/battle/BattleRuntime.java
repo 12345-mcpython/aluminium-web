@@ -4,6 +4,7 @@ import com.laosun.aluminium.battle.EntryMethod;
 import com.laosun.aluminium.entity.CanHit;
 import com.laosun.aluminium.entity.Character;
 import com.laosun.aluminium.entity.Enemy;
+import com.laosun.aluminium.entity.Summon;
 import com.laosun.aluminium.data.SkillData;
 import com.laosun.aluminium.enums.AttributeType;
 import com.laosun.aluminium.enums.DamageElement;
@@ -691,6 +692,10 @@ public class BattleRuntime implements DisposableBean {
         for (int i = 0; i < foes.size(); i++) {
             byId.put("enemy:" + i, foes.get(i));
         }
+        List<Summon> called = s.summons();
+        for (int i = 0; i < called.size(); i++) {
+            byId.put("summon:" + i, called.get(i));
+        }
         return byId;
     }
 
@@ -714,6 +719,14 @@ public class BattleRuntime implements DisposableBean {
         for (int i = 0; i < foes.size(); i++) {
             ids.put(foes.get(i), "enemy:" + i);
             theirs.add(unit(s, "enemy", i, foes.get(i)));
+        }
+
+        // What our side summoned -- a memosprite acts on the axis, so it needs a card on the field too.
+        List<Summon> called = s.summons();
+        List<UnitView> summoned = new ArrayList<>();
+        for (int i = 0; i < called.size(); i++) {
+            ids.put(called.get(i), "summon:" + i);
+            summoned.add(unit(s, "summon", i, called.get(i)));
         }
 
         List<AxisView> axis = new ArrayList<>();
@@ -762,7 +775,7 @@ public class BattleRuntime implements DisposableBean {
                 s.awaitingOrders(), s.hasOrders(),
                 s.round(), s.turnsTaken(), s.skillPoints(), s.maxSkillPoints(),
                 s.nextActorName(), s.lastActor(), s.lastAction(), s.notice(),
-                ours, theirs, axis, skills, s.membersWithAReadyUltimate(),
+                ours, theirs, summoned, axis, skills, s.membersWithAReadyUltimate(),
                 log, opening, s.trimmedLogEntries(), s.logFilter().label(),
                 partyIds(), PartyPicker.MAX_MEMBERS,
                 techniques(), shownEntrant, shownEntryMethod,
@@ -778,7 +791,7 @@ public class BattleRuntime implements DisposableBean {
                 false, false,
                 0, 0, 0, 0,
                 "", "", "", "",
-                List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), 0, "all",
                 partyIds(), PartyPicker.MAX_MEMBERS,
                 techniques(), entrant, entryMethod.name(),
@@ -794,7 +807,8 @@ public class BattleRuntime implements DisposableBean {
         }
         List<TechniqueView> out = new ArrayList<>();
         for (int cid : partyIds()) {
-            out.add(new TechniqueView(cid, names.getOrDefault(cid, "#" + cid), techniquesOn.contains(cid)));
+            out.add(new TechniqueView(cid, names.getOrDefault(cid, "#" + cid), Names.of(cid),
+                    techniquesOn.contains(cid)));
         }
         return out;
     }
@@ -843,8 +857,15 @@ public class BattleRuntime implements DisposableBean {
             toughnessElement = name(foe.getStanceType());
             weaknesses = weaknessesOf(foe);
         }
-        String element = who instanceof Character hero ? name(hero.getElement()) : "";
-        return new UnitView(camp, index, who.getName(), who.isDeath(),
+        String element = "";
+        // A character is drawn by its English name in the camps and in the battle log; its Chinese name is in
+        // the data, and an enemy or a summon already carries a Chinese one.
+        String nameCn = "";
+        if (who instanceof Character hero) {
+            element = name(hero.getElement());
+            nameCn = Names.of(hero.getCid());
+        }
+        return new UnitView(camp, index, who.getName(), nameCn, who.isDeath(),
                 who.getCurrentHp(), who.getMaxHp(), who.getShield(),
                 who.getCurrentEnergy(), who.getMaxEnergy(),
                 attribute(who, AttributeType.SPEED),

@@ -285,6 +285,24 @@ button small {
   gap: 12px;
 }
 
+/* -------------------------------------------------------------- summons */
+
+/* What our side summoned stands in a block of its own under our cards. Nothing is drawn when there is none,
+   so a fight without a memosprite keeps exactly the layout it had. */
+.summons {
+  margin-top: 12px;
+}
+
+.summons h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.unit.summon {
+  border-top-color: #b48cff;
+}
+
 .unit {
   position: relative;
   background: var(--panel);

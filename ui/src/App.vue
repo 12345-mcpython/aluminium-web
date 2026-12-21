@@ -163,10 +163,23 @@ function tweenAv(name, to) {
   avFrames.set(name, requestAnimationFrame(step))
 }
 
+// The Chinese name of whoever the engine named, for the rows that carry only the English one.
+const cnByName = computed(() => {
+  const map = {}
+  if (!snap.value) return map
+  for (const unit of [...snap.value.party, ...snap.value.summons, ...snap.value.enemies]) {
+    if (unit.nameCn) map[unit.name] = unit.nameCn
+  }
+  return map
+})
+
+const cnOf = (name) => cnByName.value[name] || name
+
 const axisRows = computed(() => {
   if (!snap.value) return []
   return snap.value.axis.map((place) => ({
     name: place.name,
+    cn: cnOf(place.name),
     ours: place.ours,
     gauge: place.gauge,
     shown: avShown.value[place.name] === undefined ? place.actionValue : avShown.value[place.name]
@@ -185,7 +198,7 @@ const lastHp = {}
 let floatId = 0
 let jitterAt = 0
 const JITTER = [-18, 12, -6, 20, -12, 8, 0, 16, -20, 6]
-let seenLog = 0
+let seenTotal = 0
 
 function floatsFor(unit) {
   const key = keyOf(unit)
@@ -222,13 +235,19 @@ function parseFloats(entry) {
   return out
 }
 
-function noteNewLog(entries, units) {
-  if (entries.length < seenLog) {
-    seenLog = entries.length
+// The log window drops entries from its MIDDLE once it is full, so its length stops growing while the
+// battle goes on. What the battle produced is `trimmed + entries.length`, and that is what has to be counted:
+// counting the window alone silently loses every float after the first couple of hundred entries.
+function noteNewLog(entries, trimmed, units) {
+  const total = (trimmed || 0) + entries.length
+  if (total < seenTotal) {
+    seenTotal = total
     return
   }
-  const fresh = entries.slice(seenLog)
-  seenLog = entries.length
+  const freshCount = total - seenTotal
+  seenTotal = total
+  if (freshCount <= 0) return
+  const fresh = entries.slice(Math.max(0, entries.length - freshCount))
   const byName = {}
   for (const unit of units) {
     byName[unit.name] = keyOf(unit)
@@ -245,7 +264,7 @@ function noteNewLog(entries, units) {
 
 watch(snap, (value) => {
   if (!value) return
-  const units = [...value.party, ...value.enemies]
+  const units = [...value.party, ...value.summons, ...value.enemies]
   for (const unit of units) {
     const key = keyOf(unit)
     const before = lastHp[key]
@@ -270,7 +289,7 @@ watch(snap, (value) => {
   for (const place of value.axis) {
     tweenAv(place.name, place.actionValue)
   }
-  noteNewLog(value.log, units)
+  noteNewLog(value.log, value.trimmed, units)
 })
 
 const roundBanner = ref(0)
@@ -294,7 +313,7 @@ watch(
 function resetFeedback() {
   chosenSlot.value = ''
   panelKey.value = ''
-  seenLog = 0
+  seenTotal = 0
   for (const key of Object.keys(lastHp)) delete lastHp[key]
   for (const key of Object.keys(lastToughness)) delete lastToughness[key]
   avShown.value = {}
@@ -347,7 +366,7 @@ function pickUnit(unit) {
 const panelKey = ref('')
 const panel = computed(() => {
   if (!snap.value || !panelKey.value) return null
-  const all = [...snap.value.party, ...snap.value.enemies]
+  const all = [...snap.value.party, ...snap.value.summons, ...snap.value.enemies]
   return all.find((u) => keyOf(u) === panelKey.value) || null
 })
 
@@ -407,6 +426,9 @@ const previewError = ref('')
 const previewBusy = ref(false)
 const weaponQuery = ref('')
 const gearApplied = ref(false)
+// Which party the drafts on screen were built for, so the two equipment screens share one set of drafts and
+// a piece changed on one is still there on the other.
+let draftsKey = ''
 let previewTimer = null
 let previewSeq = 0
 
@@ -447,7 +469,7 @@ const weaponNameOf = (id) => {
 
 function memberName(cid) {
   const found = (snap.value ? snap.value.techniques : []).find((t) => t.cid === cid)
-  return found ? found.name : '#' + cid
+  return found ? found.nameCn || found.name : '#' + cid
 }
 
 function draftFrom(member) {
@@ -494,29 +516,46 @@ async function loadCatalog() {
   }
 }
 
-async function openGear() {
-  error.value = ''
-  if (!(await loadCatalog())) return
-  const next = {}
-  for (const member of snap.value.loadouts || []) {
-    next[member.cid] = draftFrom(member)
-  }
-  drafts.value = next
-  // What the fight on screen wears may break the rules the switch now enforces; a draft is what would be
-  // applied, so it is brought back inside them rather than left to be refused.
-  for (const one of Object.values(next)) {
-    for (const slot of slotList.value) {
-      if (one.relics[slot]) clampRelic(one.relics[slot])
+// Both equipment screens read the SAME drafts, and only rebuild them when the party itself changed.
+function enterGear() {
+  const key = (snap.value.loadouts || []).map((member) => member.cid).join(',')
+  if (key !== draftsKey) {
+    const next = {}
+    for (const member of snap.value.loadouts || []) {
+      next[member.cid] = draftFrom(member)
     }
+    // What the party wears may break the rules the switch now enforces; a draft is what would be applied,
+    // so it is brought back inside them rather than left to be refused.
+    for (const one of Object.values(next)) {
+      for (const slot of slotList.value) {
+        if (one.relics[slot]) clampRelic(one.relics[slot])
+      }
+    }
+    drafts.value = next
+    draftsKey = key
+    gearCid.value = snap.value.partyIds.length ? snap.value.partyIds[0] : 0
   }
-  gearCid.value = snap.value.partyIds.length ? snap.value.partyIds[0] : 0
   weaponQuery.value = ''
   weaponPath.value = ''
   preview.value = null
   previewError.value = ''
   gearApplied.value = false
-  view.value = 'gear'
   requestPreview()
+}
+
+// The light cones have a screen of their own, and the relics another.
+async function openWeapon() {
+  error.value = ''
+  if (!(await loadCatalog())) return
+  enterGear()
+  view.value = 'weapon'
+}
+
+async function openRelic() {
+  error.value = ''
+  if (!(await loadCatalog())) return
+  enterGear()
+  view.value = 'relic'
 }
 
 function toRequest(one) {
@@ -1004,7 +1043,7 @@ onMounted(async () => {
     roster.value = await api.roster()
     snap.value = await api.state()
     if (snap.value) {
-      seenLog = snap.value.log.length
+      seenTotal = (snap.value.trimmed || 0) + snap.value.log.length
     }
     // A report link can name its screen: /?view=report opens the captured-battle page directly.
     const wanted = new URLSearchParams(location.search).get('view')
@@ -1036,7 +1075,7 @@ onUnmounted(() => {
       <p class="hint">本地战斗模拟：打一局，也看一局。</p>
       <div class="menu-party">
         <span class="hint">当前队伍</span>
-        <span v-for="t in techniques" :key="t.cid" class="pill">{{ t.name }}</span>
+        <span v-for="t in techniques" :key="t.cid" class="pill">{{ t.nameCn || t.name }}</span>
         <span class="pill">敌人等级 {{ snap.enemyLevel }}</span>
         <span class="pill">最多 {{ maxMembers }} 人</span>
       </div>
@@ -1044,7 +1083,8 @@ onUnmounted(() => {
         <button class="primary" :disabled="busy || phase !== 'IDLE'" @click="openBattle">打开战斗</button>
         <button :disabled="locked" @click="openPicker">编队</button>
         <button :disabled="locked" @click="view = 'settings'">设定</button>
-        <button :disabled="locked" @click="openGear">装备</button>
+        <button :disabled="locked" @click="openWeapon">光锥</button>
+        <button :disabled="locked" @click="openRelic">遗器</button>
         <button :disabled="locked" @click="openSkills">技能</button>
         <button @click="view = 'report'">战报</button>
       </div>
@@ -1146,7 +1186,7 @@ onUnmounted(() => {
 
       <template v-if="skillBook">
         <p class="hint">
-          {{ skillBook.name }} · 等级 {{ skillBook.level }} · 共 {{ skillBook.skills.length }} 条技能数据
+          {{ memberName(skillCid) }} · 等级 {{ skillBook.level }} · 共 {{ skillBook.skills.length }} 条技能数据
         </p>
         <div class="skill-cards">
           <article v-for="s in skillBook.skills" :key="s.dataSlot" class="skill-card">
@@ -1197,8 +1237,8 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <section v-else-if="view === 'gear'" class="gear">
-      <h1>装备</h1>
+    <section v-else-if="view === 'weapon'" class="gear">
+      <h1>光锥</h1>
       <div class="gear-members">
         <button
           v-for="m in gearMembers"
@@ -1208,7 +1248,7 @@ onUnmounted(() => {
         >
           {{ m.name }}
         </button>
-        <span class="hint">装备在开始战斗时生效。</span>
+        <span class="hint">光锥在开始战斗时生效。</span>
       </div>
 
       <p v-if="error" class="error">{{ error }}</p>
@@ -1239,7 +1279,7 @@ onUnmounted(() => {
               <option value="">不装备光锥</option>
               <optgroup v-for="g in weaponGroups" :key="g.type" :label="g.label">
                 <option v-for="w in g.items" :key="w.id" :value="w.id">
-                  {{ w.nameCn }} · {{ w.name }} · {{ w.rarity }}星
+                  {{ w.nameCn || w.name }} · {{ w.name }} · {{ w.rarity }}星
                 </option>
               </optgroup>
             </select>
@@ -1302,7 +1342,32 @@ onUnmounted(() => {
             </div>
           </dl>
         </div>
+      </div>
 
+      <p v-if="gearApplied" class="hint">已应用，开始战斗时生效。</p>
+      <div class="menu-actions">
+        <button class="primary" :disabled="busy" @click="applyGear">应用光锥</button>
+        <button @click="view = 'menu'">返回主界面</button>
+      </div>
+    </section>
+
+    <section v-else-if="view === 'relic'" class="gear">
+      <h1>遗器</h1>
+      <div class="gear-members">
+        <button
+          v-for="m in gearMembers"
+          :key="m.cid"
+          :class="{ chosen: m.cid === gearCid }"
+          @click="pickMember(m.cid)"
+        >
+          {{ m.name }}
+        </button>
+        <span class="hint">遗器在开始战斗时生效。</span>
+      </div>
+
+      <p v-if="error" class="error">{{ error }}</p>
+
+      <div v-if="draft" class="gear-grid">
         <div class="gear-col wide">
           <h2>遗器</h2>
           <label class="relic-rules">
@@ -1441,7 +1506,7 @@ onUnmounted(() => {
 
       <p v-if="gearApplied" class="hint">已应用，开始战斗时生效。</p>
       <div class="menu-actions">
-        <button class="primary" :disabled="busy" @click="applyGear">应用装备</button>
+        <button class="primary" :disabled="busy" @click="applyGear">应用遗器</button>
         <button @click="view = 'menu'">返回主界面</button>
       </div>
     </section>
@@ -1512,7 +1577,7 @@ onUnmounted(() => {
             :class="{ ours: a.ours, now: a.name === nextActor }"
           >
             <span class="badge">{{ a.name.slice(0, 1) }}</span>
-            <span class="who">{{ a.name }}</span>
+            <span class="who">{{ a.cn }}</span>
             <span class="av">{{ a.shown.toFixed(1) }}</span>
             <i class="gauge"><b :style="{ width: a.gauge * 100 + '%' }"></b></i>
           </div>
@@ -1537,7 +1602,7 @@ onUnmounted(() => {
           @click="pickUnit(u)"
         >
           <div class="unit-head">
-            <span class="name">{{ u.name }}</span>
+            <span class="name">{{ u.nameCn || u.name }}</span>
             <span v-if="u.toughnessElement" class="el" :style="elStyle(u.toughnessElement)">{{ elLabel(u.toughnessElement) }}</span>
             <span v-if="u.dead" class="tag down">倒下</span>
             <span v-if="u.brokenTurns" class="tag broken">破韧 {{ u.brokenTurns }}</span>
@@ -1608,7 +1673,7 @@ onUnmounted(() => {
           @click="pickUnit(u)"
         >
           <div class="unit-head">
-            <span class="name">{{ u.name }}</span>
+            <span class="name">{{ u.nameCn || u.name }}</span>
             <span v-if="u.element" class="el" :style="elStyle(u.element)">{{ elLabel(u.element) }}</span>
             <span v-if="u.dead" class="tag down">倒下</span>
             <span v-if="u.ultReady" class="tag ult">终结技就绪</span>
@@ -1631,6 +1696,57 @@ onUnmounted(() => {
             </li>
           </ul>
           <button :disabled="!u.ultReady || busy" @click.stop="ultra(u.index)">插入终结技</button>
+          <div class="floats">
+            <span
+              v-for="f in floatsFor(u)"
+              :key="f.id"
+              class="float"
+              :class="f.kind"
+              :style="{ left: 'calc(50% + ' + f.offset + 'px)' }"
+              >{{ f.text }}</span
+            >
+          </div>
+        </article>
+      </TransitionGroup>
+    </section>
+
+    <!-- What our side summoned. The whole block is absent for a party that summoned nothing, so a fight
+         without a memosprite is laid out exactly as it was. -->
+    <section v-if="snap.summons.length" class="summons" :key="'summons' + epoch">
+      <h2>忆灵</h2>
+      <TransitionGroup name="enter" tag="div" class="allies">
+        <article
+          v-for="(u, i) in snap.summons"
+          :key="keyOf(u)"
+          class="unit ally summon"
+          :class="{
+            dead: u.dead,
+            now: u.name === nextActor,
+            shaking: shaking[keyOf(u)],
+            targetable: isTargetable(u),
+            dimmed: chosenSkill && !isTargetable(u)
+          }"
+          :style="{ '--i': i }"
+          @click="pickUnit(u)"
+        >
+          <div class="unit-head">
+            <span class="name">{{ u.nameCn || u.name }}</span>
+            <span class="tag">忆灵</span>
+            <span v-if="u.dead" class="tag down">倒下</span>
+            <button class="more" @click.stop="openPanel(u)">属性</button>
+          </div>
+          <div class="bar hp" :class="{ losing: losing[keyOf(u)] }">
+            <i class="ghost" :style="{ width: ratio(u.hp, u.maxHp) * 100 + '%' }"></i>
+            <i class="fill" :style="{ width: ratio(u.hp, u.maxHp) * 100 + '%' }"></i>
+            <span>{{ whole(u.hp) }} / {{ whole(u.maxHp) }}</span>
+          </div>
+          <p class="meta">护盾 {{ whole(u.shield) }} · 速度 {{ whole(u.speed) }} · 攻击 {{ whole(u.attack) }}</p>
+          <ul v-if="u.states.length" class="states">
+            <li v-for="s in u.states" :key="s.text" :class="{ bad: s.debuff }">
+              {{ s.text }}<b v-if="s.count > 1"> ×{{ s.count }}</b>
+              <small class="why">{{ s.effect }} · {{ s.from }}</small>
+            </li>
+          </ul>
           <div class="floats">
             <span
               v-for="f in floatsFor(u)"
@@ -1739,7 +1855,7 @@ onUnmounted(() => {
         <h2>编队，最多 {{ maxMembers }} 人</h2>
         <ul class="roster">
           <li v-for="c in roster" :key="c.id" :class="{ on: picked.includes(c.id) }" @click="togglePick(c.id)">
-            {{ c.name }}
+            {{ c.nameCn || c.name }}
             <small>
               <span class="el" :style="elStyle(c.element)">{{ elLabel(c.element) }}</span>
               {{ c.rarity }} 星

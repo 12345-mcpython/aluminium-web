@@ -19,7 +19,7 @@ public final class Views {
      * and effect-inserted ones together, and is empty for our own side. {@code states} and {@code stats} are already
      * worded for a reader (see {@link PlainText}).
      */
-    public record UnitView(String camp, int index, String name, boolean dead,
+    public record UnitView(String camp, int index, String name, String nameCn, boolean dead,
                            double hp, double maxHp, double shield,
                            double energy, double maxEnergy,
                            double speed, double attack, double defence,
@@ -82,7 +82,7 @@ public final class Views {
      * @param name its name, as the camps draw it
      * @param on   whether its technique is declared for the next battle
      */
-    public record TechniqueView(int cid, String name, boolean on) {
+    public record TechniqueView(int cid, String name, String nameCn, boolean on) {
     }
 
     /**
@@ -203,6 +203,18 @@ public final class Views {
     }
 
     /**
+     * One character that can be picked, with the Chinese name its data states.
+     *
+     * @param id      the engine's character id
+     * @param name    its English name, the one the camps and the battle log draw
+     * @param nameCn  its Chinese name, or an empty string when the data states none
+     * @param element its element, upper-cased for the row
+     * @param rarity  4 or 5 stars, as the content states
+     */
+    public record RosterView(int id, String name, String nameCn, String element, int rarity) {
+    }
+
+    /**
      * The whole screen, in one piece.
      *
      * <p>{@code phase} says where the fight stands: {@code IDLE} (no battle is open), {@code ARMED} (a battle is
@@ -214,7 +226,7 @@ public final class Views {
                            boolean awaitingOrders, boolean hasOrders,
                            int round, int turnsTaken, int skillPoints, int maxSkillPoints,
                            String nextActor, String lastActor, String lastAction, String notice,
-                           List<UnitView> party, List<UnitView> enemies,
+                           List<UnitView> party, List<UnitView> enemies, List<UnitView> summons,
                            List<AxisView> axis, List<SkillView> skills, List<Integer> ultReady,
                            List<LogView> log, List<LogView> opening, int trimmed, String filter,
                            List<Integer> partyIds, int maxMembers,

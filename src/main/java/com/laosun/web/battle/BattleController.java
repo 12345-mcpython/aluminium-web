@@ -9,6 +9,7 @@ import com.laosun.web.battle.Views.LevelsRequest;
 import com.laosun.web.battle.Views.OrderRequest;
 import com.laosun.web.battle.Views.PartyRequest;
 import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RosterView;
 import com.laosun.web.battle.Views.SettingsRequest;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillLevelsRequest;
@@ -87,8 +88,11 @@ public class BattleController {
     }
 
     @GetMapping("/roster")
-    public List<PartyPicker.Choice> roster() {
-        return PartyPicker.roster();
+    public List<RosterView> roster() {
+        return PartyPicker.roster().stream()
+                .map(choice -> new RosterView(choice.id(), choice.name(), Names.of(choice.id()),
+                        choice.element(), choice.rarity()))
+                .toList();
     }
 
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
