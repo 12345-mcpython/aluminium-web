@@ -630,7 +630,8 @@ button small {
 /* -------------------------------------------------------------- main menu */
 
 .menu,
-.settings {
+.settings,
+.standby {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -642,9 +643,34 @@ button small {
 }
 
 .menu h1,
-.settings h1 {
+.settings h1,
+.standby h1 {
   margin: 0;
   font-size: 22px;
+}
+
+/* An opened battle that has not been started: the party it would be built with, and nothing of a fight. */
+.standby-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.standby-members li {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.standby-members p {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .menu-party {
@@ -955,6 +981,13 @@ button small {
 .gear-col {
   display: grid;
   gap: 10px;
+}
+
+.relic-rules {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
 }
 
 .field {

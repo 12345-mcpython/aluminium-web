@@ -13,7 +13,6 @@ const picked = ref([])
 const pickedTech = ref([])
 const epoch = ref(0)
 const view = ref('menu')
-const settingsDirty = ref(false)
 
 let source = null
 let timer = null
@@ -35,46 +34,43 @@ const forget = () => run(() => api.forget())
 const filter = () => run(() => api.filter())
 const ultra = (member) => run(() => api.ultra(member))
 
-async function newBattle(ids, techniques) {
-  await run(() => api.reset(ids, techniques))
+// Where the fight stands, as the server tells it: IDLE (nothing open), ARMED (open, nothing built yet),
+// RUNNING, or OVER (finished, about to be destroyed).
+const phase = computed(() => (snap.value ? snap.value.phase : 'IDLE'))
+const locked = computed(() => Boolean(snap.value && snap.value.locked))
+
+// Opening a battle builds nothing: the screen shows the party and the settings it would start with.
+async function openBattle() {
+  await run(() => api.open())
+  view.value = 'battle'
+  // The standby screen names the light cones and the relic sets, which only the catalog knows.
+  loadCatalog()
+}
+
+// Starting it is where the engine builds the fight.
+async function startBattle() {
+  await run(() => api.start())
   epoch.value += 1
 }
 
-const restart = () => newBattle([])
-const startPicked = () => {
-  showPicker.value = false
-  settingsDirty.value = false
-  return newBattle([...picked.value], [...pickedTech.value]).then(() => {
-    view.value = 'battle'
-  })
-}
-
-// The menu's own start: enter the fight that is already built, unless a setting changed since it was --
-// settings are applied when a battle is built, so the change has to reach a new battle to mean anything.
-async function enterBattle() {
-  if (settingsDirty.value && snap.value) {
-    await newBattle(
-      [...snap.value.partyIds],
-      techniques.value.filter((t) => t.on).map((t) => t.cid)
-    )
-    settingsDirty.value = false
-  }
-  view.value = 'battle'
-}
-
-const toMenu = () => {
+// Closing it destroys it. The party, the equipment, the levels and the settings stay for the next one.
+async function closeBattle() {
+  await run(() => api.close())
   view.value = 'menu'
 }
 
-const applyEnemyLevel = (level) =>
-  run(() => api.settings(Number(level))).then(() => {
-    settingsDirty.value = true
-  })
+// The picker no longer starts a fight: it names the party the NEXT battle is built with.
+async function applyParty() {
+  showPicker.value = false
+  await run(() => api.party([...picked.value], [...pickedTech.value]))
+}
 
-const toggleTechnique = (cid) =>
-  run(() => api.technique(cid)).then(() => {
-    settingsDirty.value = true
-  })
+const applyEnemyLevel = (level) => run(() => api.settings({ enemyLevel: Number(level) }))
+
+const toggleTechnique = (cid) => run(() => api.technique(cid))
+const applyEntrant = (cid) => run(() => api.entrant(Number(cid), snap.value.entryMethod))
+const applyEntryMethod = (method) => run(() => api.entrant(snap.value.entrant, method))
+const entryMethodLabel = (method) => (method === 'MAP_ATTACK' ? '地图普攻' : '秘技')
 
 // The seven elements the engine knows, as the screen shows them. The wire carries the data's own
 // spelling ("Fire", "thunder", "FIRE"), so every lookup goes through toLowerCase.
@@ -102,6 +98,7 @@ const maxMembers = computed(() => (snap.value ? snap.value.maxMembers : 3))
 const nextActor = computed(() => (snap.value ? snap.value.nextActor : ''))
 const techniques = computed(() => (snap.value ? snap.value.techniques : []))
 const enemyLevels = computed(() => (snap.value ? snap.value.enemyLevels : []))
+const entrantTechniqueOn = computed(() => techniques.value.some((t) => t.cid === snap.value?.entrant && t.on))
 
 // Our own turn has to be ordered before it can be taken: an inserted ultimate is not a turn.
 const needsOrder = computed(() => Boolean(snap.value && snap.value.awaitingOrders && !snap.value.hasOrders))
@@ -123,7 +120,7 @@ watch(skills, (list) => {
 
 function kick() {
   clearTimeout(timer)
-  if (!auto.value || !snap.value || snap.value.over) return
+  if (!auto.value || !snap.value || snap.value.over || phase.value !== 'RUNNING') return
   timer = setTimeout(() => advance(true), 350)
 }
 
@@ -289,6 +286,38 @@ watch(
   }
 )
 
+// ------------------------------------------------------------- battle life
+
+// Nothing of the last battle may linger: a floating number, a shaking card or a half-open panel belonging to a
+// fight that no longer exists reads as a glitch in the next one.
+function resetFeedback() {
+  chosenSlot.value = ''
+  panelKey.value = ''
+  seenLog = 0
+  for (const key of Object.keys(lastHp)) delete lastHp[key]
+  for (const key of Object.keys(lastToughness)) delete lastToughness[key]
+  avShown.value = {}
+  floaters.value = []
+  losing.value = {}
+  losingT.value = {}
+  shaking.value = {}
+}
+
+// The server owns the battle's life, so the screen follows it: a battle that was started, closed or destroyed
+// puts the screen where that battle is, and a page opened in the middle of one lands on it.
+watch(phase, (now, before) => {
+  if (now === 'IDLE') {
+    view.value = 'menu'
+    auto.value = false
+  } else {
+    view.value = 'battle'
+  }
+  if (now !== before && (now === 'IDLE' || now === 'RUNNING')) {
+    epoch.value += 1
+    resetFeedback()
+  }
+})
+
 // ------------------------------------------------------------------ actions
 
 const targetableIds = computed(() =>
@@ -376,6 +405,7 @@ const preview = ref(null)
 const previewError = ref('')
 const previewBusy = ref(false)
 const weaponQuery = ref('')
+const gearApplied = ref(false)
 let previewTimer = null
 let previewSeq = 0
 
@@ -395,6 +425,24 @@ const gearMembers = computed(() =>
     name: memberName(member.cid)
   }))
 )
+
+// What an opened but unstarted battle shows: the party it would be built with, and nothing of a fight.
+const standbyMembers = computed(() =>
+  (snap.value ? snap.value.loadouts || [] : []).map((member) => ({
+    cid: member.cid,
+    name: memberName(member.cid),
+    level: member.level,
+    weapon: member.weaponId ? weaponNameOf(member.weaponId) : '不装备光锥',
+    relics: (member.relics || []).map((relic) => setName(relic.setId)),
+    technique: (snap.value.techniques || []).some((t) => t.cid === member.cid && t.on),
+    entering: snap.value.entrant === member.cid
+  }))
+)
+
+const weaponNameOf = (id) => {
+  const found = catalog.value ? catalog.value.weapons.find((w) => w.id === id) : null
+  return found ? found.nameCn || found.name : '#' + id
+}
 
 function memberName(cid) {
   const found = (snap.value ? snap.value.techniques : []).find((t) => t.cid === cid)
@@ -418,6 +466,9 @@ function draftFrom(member) {
   for (const relic of member.relics || []) {
     relics[relic.slot] = {
       setId: relic.setId,
+      // The slot travels with the piece: the star / level / main-attribute tables are all keyed by it, and a
+      // piece that did not carry it could only be checked against every slot at once.
+      slot: relic.slot,
       star: relic.star,
       level: relic.level,
       main: relic.main,
@@ -431,24 +482,38 @@ function draftFrom(member) {
   return next
 }
 
+async function loadCatalog() {
+  if (catalog.value) return true
+  try {
+    catalog.value = await api.equipment()
+    return true
+  } catch (failed) {
+    error.value = failed.message
+    return false
+  }
+}
+
 async function openGear() {
   error.value = ''
-  if (!catalog.value) {
-    try {
-      catalog.value = await api.equipment()
-    } catch (failed) {
-      error.value = failed.message
-      return
-    }
-  }
+  if (!(await loadCatalog())) return
   const next = {}
   for (const member of snap.value.loadouts || []) {
     next[member.cid] = draftFrom(member)
   }
   drafts.value = next
+  // What the fight on screen wears may break the rules the switch now enforces; a draft is what would be
+  // applied, so it is brought back inside them rather than left to be refused.
+  for (const one of Object.values(next)) {
+    for (const slot of slotList.value) {
+      if (one.relics[slot]) clampRelic(one.relics[slot])
+    }
+  }
   gearCid.value = snap.value.partyIds.length ? snap.value.partyIds[0] : 0
+  weaponQuery.value = ''
+  weaponPath.value = ''
   preview.value = null
   previewError.value = ''
+  gearApplied.value = false
   view.value = 'gear'
   requestPreview()
 }
@@ -525,39 +590,81 @@ function pickMember(cid) {
   requestPreview()
 }
 
-// The equipment is applied when a battle is BUILT, so applying it starts a new fight with the same party.
+// The equipment is applied when a battle is BUILT, so applying it names what the NEXT battle wears.
 async function applyGear() {
-  const loadouts = snap.value.partyIds.map((cid) => drafts.value[cid]).filter(Boolean).map(toRequest)
-  busy.value = true
-  error.value = ''
-  try {
-    snap.value = await api.reset(
-      null,
-      techniques.value.filter((t) => t.on).map((t) => t.cid),
-      loadouts
-    )
-    epoch.value += 1
-    settingsDirty.value = false
-    view.value = 'battle'
-  } catch (refused) {
-    error.value = refused.message
-  } finally {
-    busy.value = false
-  }
+  const members = snap.value.partyIds.map((cid) => drafts.value[cid]).filter(Boolean).map(toRequest)
+  await run(() => api.loadouts(members))
+  gearApplied.value = true
 }
 
 // ---------------------------------------------------------------- light cone
 
+const weaponPath = ref('')
+
+// The path a light cone belongs to, in the engine's own words. A type its Path table does not name keeps the
+// data's spelling rather than being given a name nobody wrote.
+const pathLabel = (type) => (catalog.value && catalog.value.pathNames[type]) || type
+
+// The engine's own order of the nine paths, so the list does not reshuffle between screens.
+const pathOrder = computed(() => Object.keys((catalog.value && catalog.value.pathNames) || {}))
+
+const byPathOrder = (left, right) => {
+  const at = pathOrder.value.indexOf(left)
+  const bt = pathOrder.value.indexOf(right)
+  if (at >= 0 && bt >= 0) return at - bt
+  if (at >= 0) return -1
+  if (bt >= 0) return 1
+  return String(left).localeCompare(String(right))
+}
+
+const weaponPaths = computed(() => {
+  if (!catalog.value) return []
+  const counts = new Map()
+  for (const w of catalog.value.weapons) {
+    counts.set(w.type, (counts.get(w.type) || 0) + 1)
+  }
+  return [...counts.keys()].sort(byPathOrder).map((type) => ({
+    type,
+    label: pathLabel(type),
+    count: counts.get(type)
+  }))
+})
+
 const weaponOptions = computed(() => {
   if (!catalog.value) return []
   const query = weaponQuery.value.trim().toLowerCase()
-  if (!query) return catalog.value.weapons
-  return catalog.value.weapons.filter(
-    (w) =>
+  return catalog.value.weapons.filter((w) => {
+    if (weaponPath.value && w.type !== weaponPath.value) return false
+    if (!query) return true
+    return (
       w.name.toLowerCase().includes(query) ||
       w.nameCn.includes(query) ||
-      String(w.type).toLowerCase().includes(query)
-  )
+      String(w.type).toLowerCase().includes(query) ||
+      pathLabel(w.type).includes(query)
+    )
+  })
+})
+
+// One group per path, so one long list reads as a few short ones. The cone already worn stays selectable even
+// when the filter hides it, so the box never reads as "nothing equipped".
+const weaponGroups = computed(() => {
+  const groups = new Map()
+  for (const w of weaponOptions.value) {
+    if (!groups.has(w.type)) groups.set(w.type, [])
+    groups.get(w.type).push(w)
+  }
+  const out = [...groups.entries()]
+    .sort((left, right) => byPathOrder(left[0], right[0]))
+    .map(([type, items]) => ({ type, label: pathLabel(type), items }))
+  const one = draft.value
+  const worn =
+    one && one.weapon && catalog.value
+      ? catalog.value.weapons.find((w) => w.id === one.weapon.id)
+      : null
+  if (worn && !weaponOptions.value.some((w) => w.id === worn.id)) {
+    out.unshift({ type: '__worn__', label: '当前装备', items: [worn] })
+  }
+  return out
 })
 
 const weaponInfo = computed(() => {
@@ -648,6 +755,13 @@ const subOptions = (relic, index) => {
 
 const relicOf = (slot) => (draft.value ? draft.value.relics[slot] : null)
 
+// The game's own limits on a sub-attribute: at most five promotions and level twelve. The switch lifts them,
+// and the engine's own rule (level <= (promote + 1) * 2) applies either way.
+const unboundedRelics = computed(() => Boolean(snap.value && snap.value.unboundedRelics))
+const promoteMax = () => (unboundedRelics.value ? 99 : 5)
+const levelCap = (promote) =>
+  unboundedRelics.value ? (promote + 1) * 2 : Math.min(12, (promote + 1) * 2)
+
 function clampRelic(relic) {
   const stars = starOptions(relic)
   if (!stars.includes(relic.star)) {
@@ -665,9 +779,21 @@ function clampRelic(relic) {
     return true
   })
   for (const sub of relic.subs) {
-    sub.promoteLevel = clampInt(sub.promoteLevel, 0, 99)
-    sub.attributeLevel = clampInt(sub.attributeLevel, 0, (sub.promoteLevel + 1) * 2)
+    sub.promoteLevel = clampInt(sub.promoteLevel, 0, promoteMax())
+    sub.attributeLevel = clampInt(sub.attributeLevel, 0, levelCap(sub.promoteLevel))
   }
+}
+
+// The switch is a setting the server holds, so the rule is really lifted rather than only hidden on this screen.
+function setUnboundedRelics(value) {
+  return run(() => api.settings({ unboundedRelics: Boolean(value) })).then(() => {
+    for (const one of Object.values(drafts.value)) {
+      for (const slot of slotList.value) {
+        if (one.relics[slot]) clampRelic(one.relics[slot])
+      }
+    }
+    requestPreview()
+  })
 }
 
 function toggleRelic(slot) {
@@ -684,6 +810,7 @@ function toggleRelic(slot) {
   const mains = catalog.value.mainAttributes[star][slot] || []
   one.relics[slot] = {
     setId: set ? set.id : 0,
+    slot,
     star,
     level: part && part.maxLevel !== null && part.maxLevel !== undefined ? part.maxLevel : 15,
     main: mains[0] || '',
@@ -741,14 +868,14 @@ function changeSubType(slot, index, type) {
 
 function changeSubPromote(slot, index, value) {
   const sub = relicOf(slot).subs[index]
-  sub.promoteLevel = clampInt(value, 0, 99)
-  sub.attributeLevel = clampInt(sub.attributeLevel, 0, (sub.promoteLevel + 1) * 2)
+  sub.promoteLevel = clampInt(value, 0, promoteMax())
+  sub.attributeLevel = clampInt(sub.attributeLevel, 0, levelCap(sub.promoteLevel))
   requestPreview()
 }
 
 function changeSubLevel(slot, index, value) {
   const sub = relicOf(slot).subs[index]
-  sub.attributeLevel = clampInt(value, 0, (sub.promoteLevel + 1) * 2)
+  sub.attributeLevel = clampInt(value, 0, levelCap(sub.promoteLevel))
   requestPreview()
 }
 
@@ -769,6 +896,7 @@ const skillBook = ref(null)
 const skillCid = ref(0)
 const skillError = ref('')
 const skillBusy = ref(false)
+const skillApplied = ref(false)
 const partyMembers = gearMembers
 // What this screen is about to build each member at, by cid: the level per slot and how high that slot may go.
 // It starts from what the fight on screen was built with, so opening the screen never silently changes a level.
@@ -785,6 +913,7 @@ async function openSkills() {
   view.value = 'skills'
   skillBook.value = null
   skillError.value = ''
+  skillApplied.value = false
   skillBusy.value = true
   const members = snap.value.loadouts || []
   try {
@@ -852,51 +981,15 @@ function setSkillLevel(slot, value) {
   loadSkills()
 }
 
-// A skill's level is fixed when a battle is BUILT, so applying one starts a new fight with the same party and
-// the equipment the fight on screen already wears.
+// A skill's level is fixed when a battle is BUILT, so applying one names the levels the NEXT battle is built
+// at; what the party wears is left exactly as it is.
 async function applySkills() {
-  const loadouts = (snap.value.loadouts || []).map((member) => ({
-    cid: member.cid,
-    level: member.level,
-    weapon:
-      member.weaponId === null || member.weaponId === undefined
-        ? null
-        : {
-            id: member.weaponId,
-            level: member.weaponLevel,
-            promoted: Boolean(member.weaponPromoted),
-            rank: member.weaponRank
-          },
-    relics: (member.relics || []).map((relic) => ({
-      setId: relic.setId,
-      slot: relic.slot,
-      star: relic.star,
-      level: relic.level,
-      main: relic.main,
-      subs: (relic.subs || []).map((sub) => ({
-        type: sub.type,
-        promoteLevel: sub.promoteLevel,
-        attributeLevel: sub.attributeLevel
-      }))
-    })),
-    skillLevels: { ...draftLevels(member.cid) }
-  }))
-  busy.value = true
-  error.value = ''
-  try {
-    snap.value = await api.reset(
-      null,
-      techniques.value.filter((t) => t.on).map((t) => t.cid),
-      loadouts
-    )
-    epoch.value += 1
-    settingsDirty.value = false
-    view.value = 'battle'
-  } catch (refused) {
-    error.value = refused.message
-  } finally {
-    busy.value = false
+  const levels = {}
+  for (const member of snap.value.loadouts || []) {
+    levels[member.cid] = { ...draftLevels(member.cid) }
   }
+  await run(() => api.levels(levels))
+  skillApplied.value = true
 }
 
 const setName = (setId) => {
@@ -942,12 +1035,15 @@ onUnmounted(() => {
         <span class="pill">最多 {{ maxMembers }} 人</span>
       </div>
       <div class="menu-actions">
-        <button class="primary" :disabled="busy" @click="enterBattle">开始战斗</button>
-        <button @click="openPicker">编队</button>
-        <button @click="view = 'settings'">设定</button>
-        <button @click="openGear">装备</button>
-        <button @click="openSkills">技能</button>
+        <button class="primary" :disabled="busy || phase !== 'IDLE'" @click="openBattle">打开战斗</button>
+        <button :disabled="locked" @click="openPicker">编队</button>
+        <button :disabled="locked" @click="view = 'settings'">设定</button>
+        <button :disabled="locked" @click="openGear">装备</button>
+        <button :disabled="locked" @click="openSkills">技能</button>
       </div>
+      <p class="hint">
+        打开战斗后按「开始」才真正进行；关闭战斗或战斗结束会直接销毁它，队伍与设定留作下一局。
+      </p>
       <p v-if="error" class="error">{{ error }}</p>
     </section>
 
@@ -963,7 +1059,7 @@ onUnmounted(() => {
         >
           <option v-for="lv in enemyLevels" :key="lv" :value="lv">{{ lv }}</option>
         </select>
-        <small class="hint">下一局生效。</small>
+        <small class="hint">开始战斗时生效。</small>
       </div>
       <div class="setting">
         <span>秘技开关</span>
@@ -980,7 +1076,43 @@ onUnmounted(() => {
             </label>
           </li>
         </ul>
-        <small class="hint">下一局生效。</small>
+        <small class="hint">开始战斗时生效。</small>
+      </div>
+      <div class="setting">
+        <span>入场者与入场方式</span>
+        <div class="switches">
+          <label>
+            入场者
+            <select
+              :value="snap.entrant"
+              :disabled="busy"
+              @change="applyEntrant($event.target.value)"
+            >
+              <option
+                v-for="t in techniques"
+                :key="t.cid"
+                :value="t.cid"
+                :disabled="snap.entryMethod === 'TECHNIQUE' && !t.on"
+              >
+                {{ t.name }}
+              </option>
+            </select>
+          </label>
+          <label>
+            入场方式
+            <select
+              :value="snap.entryMethod"
+              :disabled="busy"
+              @change="applyEntryMethod($event.target.value)"
+            >
+              <option value="TECHNIQUE" :disabled="!entrantTechniqueOn">秘技</option>
+              <option value="MAP_ATTACK">地图普攻</option>
+            </select>
+          </label>
+        </div>
+        <small class="hint">
+          入场者是开战时实际行动的队友，可以与施放秘技的角色不同；开始战斗时生效。地图普攻入场会削减敌人的对应韧性。
+        </small>
       </div>
       <div class="menu-actions">
         <button @click="view = 'menu'">返回主界面</button>
@@ -999,7 +1131,7 @@ onUnmounted(() => {
         >
           {{ m.name }}
         </button>
-        <span class="hint">技能等级在重开一局时生效。</span>
+        <span class="hint">技能等级在开始战斗时生效。</span>
       </div>
 
       <p v-if="skillBusy" class="hint">读取中…</p>
@@ -1051,10 +1183,9 @@ onUnmounted(() => {
 
       <p v-if="error" class="error">{{ error }}</p>
 
+      <p v-if="skillApplied" class="hint">已应用，开始战斗时生效。</p>
       <div class="menu-actions">
-        <button class="primary" :disabled="busy || !skillBook" @click="applySkills">
-          应用并重开一局
-        </button>
+        <button class="primary" :disabled="busy || !skillBook" @click="applySkills">应用技能等级</button>
         <button @click="view = 'menu'">返回主界面</button>
       </div>
     </section>
@@ -1070,7 +1201,7 @@ onUnmounted(() => {
         >
           {{ m.name }}
         </button>
-        <span class="hint">装备在重开一局时生效。</span>
+        <span class="hint">装备在开始战斗时生效。</span>
       </div>
 
       <p v-if="error" class="error">{{ error }}</p>
@@ -1080,7 +1211,16 @@ onUnmounted(() => {
           <h2>光锥</h2>
           <div class="field">
             <label for="weapon-filter">搜索</label>
-            <input id="weapon-filter" v-model="weaponQuery" placeholder="名字或命途" />
+            <input id="weapon-filter" v-model="weaponQuery" placeholder="名字或职业" />
+          </div>
+          <div class="field">
+            <label for="weapon-path">职业</label>
+            <select id="weapon-path" v-model="weaponPath">
+              <option value="">全部（{{ catalog.weapons.length }}）</option>
+              <option v-for="p in weaponPaths" :key="p.type" :value="p.type">
+                {{ p.label }}（{{ p.count }}）
+              </option>
+            </select>
           </div>
           <div class="field">
             <label for="weapon-id">选择</label>
@@ -1090,9 +1230,11 @@ onUnmounted(() => {
               @change="pickWeapon($event.target.value)"
             >
               <option value="">不装备光锥</option>
-              <option v-for="w in weaponOptions" :key="w.id" :value="w.id">
-                {{ w.nameCn }} · {{ w.name }} · {{ w.type }} · {{ w.rarity }}星
-              </option>
+              <optgroup v-for="g in weaponGroups" :key="g.type" :label="g.label">
+                <option v-for="w in g.items" :key="w.id" :value="w.id">
+                  {{ w.nameCn }} · {{ w.name }} · {{ w.rarity }}星
+                </option>
+              </optgroup>
             </select>
           </div>
           <template v-if="draft.weapon">
@@ -1128,7 +1270,7 @@ onUnmounted(() => {
             <div v-if="weaponRankInfo" class="card">
               <p class="gear-title">
                 {{ weaponInfo.nameCn || weaponInfo.name }}
-                <small>{{ weaponInfo.name }} · {{ weaponInfo.type }} · {{ weaponInfo.rarity }}星</small>
+                <small>{{ weaponInfo.name }} · {{ pathLabel(weaponInfo.type) }} · {{ weaponInfo.rarity }}星</small>
               </p>
               <p>{{ weaponRankInfo.description }}</p>
               <ul v-if="weaponRankInfo.grants.length" class="grants">
@@ -1156,6 +1298,20 @@ onUnmounted(() => {
 
         <div class="gear-col wide">
           <h2>遗器</h2>
+          <label class="relic-rules">
+            <input
+              type="checkbox"
+              :checked="unboundedRelics"
+              @change="setUnboundedRelics($event.target.checked)"
+            />
+            解除强化与词条等级上限
+          </label>
+          <p class="hint">
+            <template v-if="unboundedRelics">
+              已解除：强化次数与词条等级不再受限，引擎自己的「词条等级 ≤ (强化 + 1) × 2」仍然生效。
+            </template>
+            <template v-else>默认按规则：每条副词条最多强化 5 次，词条等级最高 12。</template>
+          </p>
           <div v-for="slot in slotList" :key="slot" class="relic">
             <div class="relic-head">
               <label class="inline">
@@ -1229,6 +1385,7 @@ onUnmounted(() => {
                     <input
                       type="number"
                       min="0"
+                      :max="promoteMax()"
                       :value="sub.promoteLevel"
                       @change="changeSubPromote(slot, i, $event.target.value)"
                     />
@@ -1238,7 +1395,7 @@ onUnmounted(() => {
                     <input
                       type="number"
                       min="0"
-                      :max="(sub.promoteLevel + 1) * 2"
+                      :max="levelCap(sub.promoteLevel)"
                       :value="sub.attributeLevel"
                       @change="changeSubLevel(slot, i, $event.target.value)"
                     />
@@ -1275,10 +1432,39 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <p v-if="gearApplied" class="hint">已应用，开始战斗时生效。</p>
       <div class="menu-actions">
-        <button class="primary" :disabled="busy" @click="applyGear">应用并重开一局</button>
+        <button class="primary" :disabled="busy" @click="applyGear">应用装备</button>
         <button @click="view = 'menu'">返回主界面</button>
       </div>
+    </section>
+
+    <section v-else-if="view === 'battle' && phase === 'ARMED'" class="standby">
+      <h1>aluminium</h1>
+      <p class="hint">战斗已打开，尚未开始。按「开始」后才会真正构建战场。</p>
+      <div class="menu-party">
+        <span class="hint">本局队伍</span>
+        <span class="pill">
+          入场 {{ memberName(snap.entrant) }} · {{ entryMethodLabel(snap.entryMethod) }}
+        </span>
+        <span class="pill">敌人等级 {{ snap.enemyLevel }}</span>
+      </div>
+      <ul class="standby-members">
+        <li v-for="m in standbyMembers" :key="m.cid">
+          <b>{{ m.name }}</b>
+          <span class="pill">等级 {{ m.level }}</span>
+          <span class="pill">{{ m.weapon }}</span>
+          <span class="pill">遗器 {{ m.relics.length }} 件</span>
+          <span v-if="m.technique" class="tag">秘技</span>
+          <span v-if="m.entering" class="tag">入场者</span>
+          <p v-if="m.relics.length" class="hint">{{ m.relics.join(' · ') }}</p>
+        </li>
+      </ul>
+      <div class="menu-actions">
+        <button class="primary" :disabled="busy" @click="startBattle">开始</button>
+        <button :disabled="busy" @click="closeBattle">关闭战斗</button>
+      </div>
+      <p v-if="error" class="error">{{ error }}</p>
     </section>
 
     <template v-else>
@@ -1293,9 +1479,7 @@ onUnmounted(() => {
       <div class="actions">
         <button :disabled="busy || snap.over || needsOrder" @click="advance()">推进一回合</button>
         <button :disabled="snap.over" @click="auto = !auto">{{ auto ? '停止自动' : '自动打完' }}</button>
-        <button :disabled="busy" @click="restart">重开</button>
-        <button @click="openPicker">编队</button>
-        <button @click="toMenu">主界面</button>
+        <button :disabled="busy" @click="closeBattle">关闭战斗</button>
       </div>
     </header>
 
@@ -1303,6 +1487,7 @@ onUnmounted(() => {
       <p v-if="error" class="error">{{ error }}</p>
       <p v-if="snap.notice" class="notice">{{ snap.notice }}</p>
       <p v-if="verdict" class="verdict">{{ verdict }}</p>
+      <p v-if="snap.over" class="hint">战斗已结束，稍后自动销毁并回到主界面。</p>
     </div>
 
     <section class="axis">
@@ -1565,7 +1750,7 @@ onUnmounted(() => {
         </div>
         <p v-if="error" class="error">{{ error }}</p>
         <div class="modal-actions">
-          <button :disabled="picked.length === 0" @click="startPicked">开战，已选 {{ picked.length }} 人</button>
+          <button :disabled="picked.length === 0" @click="applyParty">应用编队，已选 {{ picked.length }} 人</button>
           <button @click="showPicker = false">取消</button>
         </div>
       </div>

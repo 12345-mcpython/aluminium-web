@@ -21,16 +21,26 @@ function post(path, body) {
 export const api = {
   state: () => request('/state'),
   roster: () => request('/roster'),
+  // The battle's own life: opened, started, and destroyed by closing it or by its own ending.
+  open: () => post('/open'),
+  start: () => post('/start'),
+  close: () => post('/close'),
+  // What the NEXT battle is built with; these never touch a battle that is running.
+  party: (ids, techniques) => post('/party', { ids, techniques }),
+  loadouts: (members) => post('/loadouts', members),
+  levels: (levels) => post('/levels', { levels }),
+  technique: (cid) => post('/technique', { cid }),
+  entrant: (cid, method) => post('/entrant', { cid, method }),
+  settings: (patch) => post('/settings', patch),
+  // Moves in the battle on screen.
   order: (slot, target) => post('/order', { slot, target }),
   forget: () => post('/forget'),
   advance: (auto) => post('/advance', { auto: Boolean(auto) }),
   ultra: (member) => post('/ultra', { member }),
-  technique: (cid) => post('/technique', { cid }),
   filter: () => post('/filter'),
-  reset: (ids, techniques, loadouts) => post('/reset', { ids, techniques, loadouts }),
+  // Questions about equipment and skills, which never touch a battle.
   equipment: () => request('/equipment'),
   preview: (loadout) => post('/equipment/preview', loadout),
   skills: (cid) => request('/skills/' + cid),
-  skillsPreview: (cid, skillLevels) => post('/skills/preview', { cid, skillLevels }),
-  settings: (enemyLevel) => post('/settings', { enemyLevel })
+  skillsPreview: (cid, skillLevels) => post('/skills/preview', { cid, skillLevels })
 }
