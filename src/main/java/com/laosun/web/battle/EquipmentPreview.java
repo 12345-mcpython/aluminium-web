@@ -39,11 +39,12 @@ final class EquipmentPreview {
     /**
      * Builds one member and reads what it came to.
      *
-     * @param request who it is and what it wears
+     * @param request   who it is and what it wears
+     * @param unbounded whether relics may break the game's own limits
      * @return the preview
      */
-    static PreviewView of(LoadoutRequest request) {
-        BattleSession.Loadout member = Loadouts.of(request);
+    static PreviewView of(LoadoutRequest request, boolean unbounded) {
+        BattleSession.Loadout member = Loadouts.of(request, unbounded);
         Character hero = BattleSession.characterOf(member);
 
         List<RelicPreview> relics = new ArrayList<>();

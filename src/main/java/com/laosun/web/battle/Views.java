@@ -149,11 +149,14 @@ public final class Views {
      * @param mainAttributes star to slot to the main attributes that slot may carry at that star
      * @param subAttributes  the sub-attribute pool
      * @param attributes     attribute enum name to the word a player would use
+     * @param pathNames      a light cone's `type` to the path's Chinese name, as the engine's own Path table
+     *                       spells it; a type the table does not name is left out
      */
     public record EquipmentView(List<WeaponCatalogView> weapons, List<SetCatalogView> sets,
                                 List<String> slots, Map<String, String> slotNames,
                                 Map<Integer, Map<String, List<String>>> mainAttributes,
-                                List<String> subAttributes, Map<String, String> attributes) {
+                                List<String> subAttributes, Map<String, String> attributes,
+                                Map<String, String> pathNames) {
     }
 
     /** One affix of a built relic, with the value the engine computed for it. */
@@ -199,7 +202,14 @@ public final class Views {
                               Integer weaponRank, List<RelicView> relics, Map<String, Integer> skillLevels) {
     }
 
-    /** The whole screen, in one piece. */
+    /**
+     * The whole screen, in one piece.
+     *
+     * <p>{@code phase} says where the fight stands: {@code IDLE} (no battle is open), {@code ARMED} (a battle is
+     * open but not started, so nothing has been built yet), {@code RUNNING}, or {@code OVER} (finished, and about to
+     * be destroyed). {@code locked} is the same thing said as a rule: the party, the equipment, the skill levels
+     * and the settings may not change while a battle is running or finished.
+     */
     public record Snapshot(String status, boolean over, boolean started,
                            boolean awaitingOrders, boolean hasOrders,
                            int round, int turnsTaken, int skillPoints, int maxSkillPoints,
@@ -208,8 +218,10 @@ public final class Views {
                            List<AxisView> axis, List<SkillView> skills, List<Integer> ultReady,
                            List<LogView> log, List<LogView> opening, int trimmed, String filter,
                            List<Integer> partyIds, int maxMembers,
-                           List<TechniqueView> techniques, int enemyLevel, List<Integer> enemyLevels,
-                           List<LoadoutView> loadouts) {
+                           List<TechniqueView> techniques, Integer entrant, String entryMethod,
+                           int enemyLevel, List<Integer> enemyLevels,
+                           List<LoadoutView> loadouts, boolean unboundedRelics,
+                           String phase, boolean locked) {
     }
 
     /**
@@ -264,13 +276,25 @@ public final class Views {
     public record TechniqueRequest(int cid) {
     }
 
+    /** Chooses the teammate who actually enters and whether by technique or map basic attack. */
+    public record EntryRequest(Integer cid, String method) {
+    }
+
     /**
-     * A new battle.
+     * A new party for the NEXT battle.
      *
-     * @param ids        the party, or empty for the party the session already holds
+     * @param ids        the party, in slot order
      * @param techniques the ids whose technique is declared, or null for every member
      */
-    public record ResetRequest(List<Integer> ids, List<Integer> techniques, List<LoadoutRequest> loadouts) {
+    public record PartyRequest(List<Integer> ids, List<Integer> techniques) {
+    }
+
+    /**
+     * The skill levels the NEXT battle is built at.
+     *
+     * @param levels cid to slot to level; a cid left out keeps the levels it already has
+     */
+    public record LevelsRequest(Map<Integer, Map<String, Integer>> levels) {
     }
 
     /** A light cone, as a request. */
@@ -291,10 +315,12 @@ public final class Views {
     }
 
     /**
-     * A setting for the NEXT battle; a null field leaves that setting alone.
+     * A setting; a null field leaves that setting alone.
      *
-     * @param enemyLevel the level the next battle's enemies are built at
+     * @param enemyLevel      the level the next battle's enemies are built at
+     * @param unboundedRelics whether a relic may break the game's own limits (a sub-attribute promoted more than
+     *                        five times, or levelled past twelve); off by default
      */
-    public record SettingsRequest(Integer enemyLevel) {
+    public record SettingsRequest(Integer enemyLevel, Boolean unboundedRelics) {
     }
 }

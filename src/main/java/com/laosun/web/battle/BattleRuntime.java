@@ -1,5 +1,6 @@
 package com.laosun.web.battle;
 
+import com.laosun.aluminium.battle.EntryMethod;
 import com.laosun.aluminium.entity.CanHit;
 import com.laosun.aluminium.entity.Character;
 import com.laosun.aluminium.entity.Enemy;
@@ -16,14 +17,11 @@ import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.LoadoutView;
 import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
-import com.laosun.web.battle.Views.SkillBookView;
-import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.RelicView;
-import com.laosun.web.battle.Views.SubRequest;
-import com.laosun.web.battle.Views.SubView;
-import com.laosun.web.battle.Views.WeaponRequest;
+import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillView;
 import com.laosun.web.battle.Views.Snapshot;
+import com.laosun.web.battle.Views.SubView;
 import com.laosun.web.battle.Views.TargetView;
 import com.laosun.web.battle.Views.TechniqueView;
 import com.laosun.web.battle.Views.UnitView;
@@ -37,15 +35,21 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
  * The one battle this server plays, and the one thread that touches it.
+ *
+ * <p>A battle has a life of its own: it is OPENED, STARTED, and then destroyed -- by closing it, or by its own
+ * ending. Nothing is built until it is started, so an opened battle shows a party and its settings rather than a
+ * fight, and a destroyed one leaves the party, the equipment, the skill levels and the settings standing for the
+ * next one.
  *
  * <p>Every read and every mutation runs on {@link #actor}, so the engine is never entered from two threads at once
  * and a snapshot can never be assembled halfway through a turn. HTTP threads only post an intent and wait.
@@ -53,7 +57,22 @@ import java.util.concurrent.TimeoutException;
 @Component
 public class BattleRuntime implements DisposableBean {
 
-    private final ExecutorService actor = Executors.newSingleThreadExecutor(runnable -> {
+    /** Where the fight stands. */
+    public enum Phase {
+        /** No battle is open. */
+        IDLE,
+        /** A battle is open but not started, so the engine has built nothing yet. */
+        ARMED,
+        /** A battle is running. */
+        RUNNING,
+        /** A battle has ended and is about to be destroyed. */
+        OVER
+    }
+
+    /** How long a finished battle stays on screen before it is destroyed. */
+    private static final long OVER_LINGER_SECONDS = 3;
+
+    private final ScheduledExecutorService actor = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "battle");
         thread.setDaemon(true);
         return thread;
@@ -61,8 +80,38 @@ public class BattleRuntime implements DisposableBean {
 
     private final EventStream events;
 
-    /** Built on the actor thread on first use, so the engine is only ever touched from there. */
+    /** The battle on screen, or null while none is started. Built and dropped on the actor thread only. */
     private BattleSession session;
+
+    /** Whether a battle is open at all -- true from open to close, started or not. */
+    private boolean opened;
+
+    /** Bumped whenever a battle is built or destroyed, so a scheduled destroy only ever drops its own battle. */
+    private long generation;
+
+    /** Whether the settings below have been read from the engine's own demo yet. */
+    private boolean configured;
+
+    /** The party the next battle is built with, in slot order; survives a destroyed battle. */
+    private List<BattleSession.Loadout> loadouts = List.of();
+
+    /** The skill levels the next battle is built at, by cid and slot. */
+    private Map<Integer, Map<SkillType, Integer>> skillLevels = Map.of();
+
+    /** The ids whose technique is declared for the next battle. */
+    private final Set<Integer> techniquesOn = new LinkedHashSet<>();
+
+    /** The party member who actually enters the next battle. */
+    private Integer entrant;
+
+    /** How that entrant opens the fight: TECHNIQUE or MAP_ATTACK. */
+    private EntryMethod entryMethod = EntryMethod.TECHNIQUE;
+
+    /** The level the next battle's enemies are built at. */
+    private int enemyLevel;
+
+    /** Whether relics may break the game's own limits; off by default, and a setting rather than a request flag. */
+    private boolean unboundedRelics;
 
     public BattleRuntime(EventStream events) {
         this.events = events;
@@ -103,6 +152,267 @@ public class BattleRuntime implements DisposableBean {
         return emitter;
     }
 
+    // --------------------------------------------------------------- lifecycle
+
+    /**
+     * Opens a battle. Nothing is built yet: the screen shows the party and the settings it would start with.
+     *
+     * @return the screen afterwards
+     */
+    public Snapshot open() {
+        return publish(run(() -> {
+            ensureConfigured();
+            opened = true;
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Starts the open battle, which is where the engine builds it.
+     *
+     * <p>A party the engine cannot start is a refusal and leaves the battle open and unstarted, so the party can
+     * be changed and started again.
+     *
+     * @return the screen afterwards
+     */
+    public Snapshot start() {
+        return publish(run(() -> {
+            ensureConfigured();
+            if (session != null) {
+                throw new IllegalArgumentException("a battle is already running; close it first");
+            }
+            if (!opened) {
+                throw new IllegalArgumentException("no battle is open; open one before starting it");
+            }
+            if (loadouts.isEmpty()) {
+                throw new IllegalArgumentException("a battle needs at least one party member");
+            }
+            BattleSession built = new BattleSession();
+            try {
+                built.enemyLevel(enemyLevel);
+                built.resetWithLoadouts(loadouts, new LinkedHashSet<>(techniquesOn), skillLevels,
+                        entrant == null ? null : new BattleSession.Entry(entrant, entryMethod));
+            } catch (IllegalArgumentException refused) {
+                throw refused;
+            } catch (RuntimeException broken) {
+                // A party the engine cannot start is a refusal, not a server fault: the caller chose it, and the
+                // engine's own words say why. Nothing was built, so there is nothing to put back.
+                throw new IllegalArgumentException("this party cannot start a battle: " + broken.getMessage(), broken);
+            }
+            session = built;
+            generation++;
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Destroys the battle on screen, started or not. The party, the equipment, the skill levels and the settings
+     * stay as they are, ready for the next one.
+     *
+     * @return the screen afterwards
+     */
+    public Snapshot close() {
+        return publish(run(() -> {
+            ensureConfigured();
+            session = null;
+            opened = false;
+            generation++;
+            return snapshot();
+        }));
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    /**
+     * Names the party the next battle is built with. A member who was already in the party keeps what it wears
+     * and the levels it was built at; a new one starts bare.
+     *
+     * @param ids        the party, in slot order
+     * @param techniques the ids whose technique is declared, or null for every member
+     * @return the screen afterwards
+     */
+    public Snapshot party(List<Integer> ids, List<Integer> techniques) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (ids == null || ids.isEmpty()) {
+                throw new IllegalArgumentException("a battle needs at least one party member");
+            }
+            if (ids.size() > PartyPicker.MAX_MEMBERS) {
+                throw new IllegalArgumentException("a party takes at most " + PartyPicker.MAX_MEMBERS + " members");
+            }
+            if (new LinkedHashSet<>(ids).size() != ids.size()) {
+                throw new IllegalArgumentException("a party cannot hold the same character twice");
+            }
+            Map<Integer, BattleSession.Loadout> worn = new LinkedHashMap<>();
+            for (BattleSession.Loadout member : loadouts) {
+                worn.put(member.cid(), member);
+            }
+            Map<Integer, Map<SkillType, Integer>> levels = new LinkedHashMap<>();
+            for (int cid : ids) {
+                Map<SkillType, Integer> own = skillLevels.get(cid);
+                if (own != null) {
+                    levels.put(cid, own);
+                }
+            }
+            List<BattleSession.Loadout> next = new ArrayList<>();
+            for (int cid : ids) {
+                BattleSession.Loadout kept = worn.get(cid);
+                next.add(kept != null ? kept
+                        : new BattleSession.Loadout(cid, BattleSession.pickedLevel(), null, List.of()));
+            }
+            loadouts = List.copyOf(next);
+            skillLevels = Map.copyOf(levels);
+            techniquesOn.clear();
+            for (int cid : ids) {
+                if (techniques == null || techniques.contains(cid)) {
+                    techniquesOn.add(cid);
+                }
+            }
+            settleEntry();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Names what the whole party wears for the next battle, and the skill levels it is built at.
+     *
+     * @param requests the party and what each member wears
+     * @return the screen afterwards
+     */
+    public Snapshot loadouts(List<LoadoutRequest> requests) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (requests == null || requests.isEmpty()) {
+                throw new IllegalArgumentException("a battle needs at least one party member");
+            }
+            if (requests.size() > PartyPicker.MAX_MEMBERS) {
+                throw new IllegalArgumentException("a party takes at most " + PartyPicker.MAX_MEMBERS + " members");
+            }
+            Set<Integer> members = new LinkedHashSet<>();
+            for (LoadoutRequest request : requests) {
+                if (!members.add(request.cid())) {
+                    throw new IllegalArgumentException("a party cannot hold the same character twice");
+                }
+            }
+            loadouts = List.copyOf(Loadouts.of(requests, unboundedRelics));
+            skillLevels = Map.copyOf(Loadouts.levelsOf(requests));
+            // The technique switches are a setting, not part of the equipment: a member who was already in the
+            // party keeps theirs, and one who just joined starts with theirs declared.
+            techniquesOn.retainAll(members);
+            techniquesOn.addAll(members);
+            settleEntry();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Names the skill levels the next battle is built at. A character left out keeps the levels it already has.
+     *
+     * @param wire cid to slot to level, or null to leave every level alone
+     * @return the screen afterwards
+     */
+    public Snapshot levels(Map<Integer, Map<String, Integer>> wire) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            Map<Integer, Map<SkillType, Integer>> next = new LinkedHashMap<>(skillLevels);
+            if (wire != null) {
+                for (Map.Entry<Integer, Map<String, Integer>> entry : wire.entrySet()) {
+                    Map<SkillType, Integer> own = Loadouts.levelsOf(entry.getValue());
+                    if (own.isEmpty()) {
+                        next.remove(entry.getKey());
+                    } else {
+                        next.put(entry.getKey(), own);
+                    }
+                }
+            }
+            next.keySet().retainAll(new LinkedHashSet<>(partyIds()));
+            skillLevels = Map.copyOf(next);
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Applies a setting for the NEXT battle.
+     *
+     * @param level     the enemy level, or null to leave it alone
+     * @param unbounded whether relics may break the game's own limits, or null to leave that alone
+     * @return the screen afterwards
+     */
+    public Snapshot settings(Integer level, Boolean unbounded) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (level != null) {
+                if (!BattleSession.enemyLevels().contains(level)) {
+                    throw new IllegalArgumentException("no such enemy level: " + level);
+                }
+                enemyLevel = level;
+            }
+            if (unbounded != null) {
+                unboundedRelics = unbounded;
+            }
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Switches one party member's technique for the NEXT battle.
+     *
+     * @param cid the character id
+     * @return the screen afterwards
+     */
+    public Snapshot technique(int cid) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (!partyIds().contains(cid)) {
+                throw new IllegalArgumentException("not in the party: " + cid);
+            }
+            if (!techniquesOn.remove(cid)) {
+                techniquesOn.add(cid);
+            } else if (Integer.valueOf(cid).equals(entrant) && entryMethod == EntryMethod.TECHNIQUE) {
+                // Turning off the entrant's own technique does not unmake the entrance: the same teammate
+                // can still be the active character who enters with a map basic attack.
+                entryMethod = EntryMethod.MAP_ATTACK;
+            }
+            return snapshot();
+        }));
+    }
+
+    /**
+     * States who enters the next battle and how: with their own released technique, or with a map basic
+     * attack. The teammate may differ from the characters whose techniques are switched on.
+     *
+     * @param cid    the entering party member
+     * @param method {@code TECHNIQUE} or {@code MAP_ATTACK}
+     * @return the screen afterwards
+     */
+    public Snapshot entrant(int cid, String method) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            EntryMethod parsed;
+            try {
+                parsed = EntryMethod.valueOf(method);
+            } catch (RuntimeException invalid) {
+                throw new IllegalArgumentException("the entrance method must be TECHNIQUE or MAP_ATTACK");
+            }
+            if (!partyIds().contains(cid)) {
+                throw new IllegalArgumentException("not in the party: " + cid);
+            }
+            if (parsed == EntryMethod.TECHNIQUE && !techniquesOn.contains(cid)) {
+                throw new IllegalArgumentException(
+                        "that teammate's technique is switched off; turn it on or enter by MAP_ATTACK");
+            }
+            entrant = cid;
+            entryMethod = parsed;
+            return snapshot();
+        }));
+    }
+
     // --------------------------------------------------------------- commands
 
     /**
@@ -114,7 +424,7 @@ public class BattleRuntime implements DisposableBean {
      */
     public Snapshot order(String slot, String target) {
         return publish(run(() -> {
-            BattleSession s = session();
+            BattleSession s = requireBattle();
             BattleSession.SkillOption option = s.availableSkills().stream()
                     .filter(candidate -> candidate.label().equals(slot))
                     .findFirst()
@@ -127,7 +437,7 @@ public class BattleRuntime implements DisposableBean {
                 throw new IllegalArgumentException("not a legal target: " + target);
             }
             s.order(option.skill(), List.of(unit));
-            return snapshot();
+            return after(s);
         }));
     }
 
@@ -138,7 +448,8 @@ public class BattleRuntime implements DisposableBean {
      */
     public Snapshot forget() {
         return publish(run(() -> {
-            session().forgetOrders();
+            BattleSession s = requireBattle();
+            s.forgetOrders();
             return snapshot();
         }));
     }
@@ -155,12 +466,12 @@ public class BattleRuntime implements DisposableBean {
      */
     public Snapshot advance(boolean auto) {
         return publish(run(() -> {
-            BattleSession s = session();
+            BattleSession s = requireBattle();
             if (!auto && s.awaitingOrders() && !s.hasOrders()) {
                 throw new IllegalArgumentException("our turn needs an order before it can be taken");
             }
             s.advance();
-            return snapshot();
+            return after(s);
         }));
     }
 
@@ -172,21 +483,9 @@ public class BattleRuntime implements DisposableBean {
      */
     public Snapshot ultra(int member) {
         return publish(run(() -> {
-            session().insertUltra(member);
-            return snapshot();
-        }));
-    }
-
-    /**
-     * Switches one character's technique on or off, for the NEXT battle.
-     *
-     * @param cid the character id
-     * @return the screen afterwards
-     */
-    public Snapshot technique(int cid) {
-        return publish(run(() -> {
-            session().toggleTechnique(cid);
-            return snapshot();
+            BattleSession s = requireBattle();
+            s.insertUltra(member);
+            return after(s);
         }));
     }
 
@@ -197,51 +496,19 @@ public class BattleRuntime implements DisposableBean {
      */
     public Snapshot filter() {
         return publish(run(() -> {
-            session().cycleLogFilter();
+            requireBattle();
+            session.cycleLogFilter();
             return snapshot();
         }));
     }
 
-    /**
-     * Starts a new battle.
-     *
-     * @param ids the party, or empty for the demo party the session was built with
-     * @return the screen afterwards
-     */
-    public Snapshot reset(List<Integer> ids, List<Integer> techniques, List<LoadoutRequest> loadouts) {
-        return publish(run(() -> {
-            BattleSession s = session();
-            java.util.Set<Integer> declared = techniques == null ? null : new LinkedHashSet<>(techniques);
-            try {
-                if (loadouts != null && !loadouts.isEmpty()) {
-                    if (loadouts.size() > PartyPicker.MAX_MEMBERS) {
-                        throw new IllegalArgumentException("a party takes at most " + PartyPicker.MAX_MEMBERS + " members");
-                    }
-                    s.resetWithLoadouts(Loadouts.of(loadouts), declared, Loadouts.levelsOf(loadouts));
-                } else if (ids == null || ids.isEmpty()) {
-                    s.reset();
-                } else {
-                    if (ids.size() > PartyPicker.MAX_MEMBERS) {
-                        throw new IllegalArgumentException("a party takes at most " + PartyPicker.MAX_MEMBERS + " members");
-                    }
-                    s.resetWith(new PartyPicker(ids).slots(), declared);
-                }
-            } catch (IllegalArgumentException refused) {
-                throw refused;
-            } catch (RuntimeException broken) {
-                // A party the engine cannot start is a refusal, not a server fault: the caller chose it, and the
-                // engine's own words say why. The fight on screen is untouched -- the session only commits a
-                // battle once it has started.
-                throw new IllegalArgumentException("this party cannot start a battle: " + broken.getMessage(), broken);
-            }
-            return snapshot();
-        }));
-    }
+    // ---------------------------------------------------------------- previews
 
     /**
      * One character's whole kit, read from the engine's own skill table.
      *
-     * @param cid the character
+     * @param cid    the character
+     * @param levels the levels to read it at, or null for the ones the content declares
      * @return the kit
      */
     public SkillBookView skills(int cid, Map<String, Integer> levels) {
@@ -260,7 +527,7 @@ public class BattleRuntime implements DisposableBean {
     /**
      * What a loadout comes to, without touching the fight on screen.
      *
-     * <p>Built on the battle thread like every other engine call, and it never reads or writes the session: a
+     * <p>Built on the battle thread like every other engine call, and it never reads or writes the battle: a
      * preview is a question about equipment, not a move in the battle.
      *
      * @param request who it is and what it wears
@@ -269,32 +536,13 @@ public class BattleRuntime implements DisposableBean {
     public PreviewView preview(LoadoutRequest request) {
         return run(() -> {
             try {
-                return EquipmentPreview.of(request);
+                return EquipmentPreview.of(request, unboundedRelics);
             } catch (IllegalArgumentException refused) {
                 throw refused;
             } catch (RuntimeException broken) {
                 throw new IllegalArgumentException("this equipment cannot be built: " + broken.getMessage(), broken);
             }
         });
-    }
-
-    /**
-     * Applies a setting for the NEXT battle.
-     *
-     * <p>The settings are applied when a battle is built, exactly like the technique switches, so this does not reach
-     * into the fight on screen; the next start is what uses them.
-     *
-     * @param enemyLevel the enemy level, or null to leave it alone
-     * @return the screen afterwards
-     */
-    public Snapshot settings(Integer enemyLevel) {
-        return publish(run(() -> {
-            BattleSession s = session();
-            if (enemyLevel != null) {
-                s.enemyLevel(enemyLevel);
-            }
-            return snapshot();
-        }));
     }
 
     // ----------------------------------------------------------------- plumbing
@@ -321,16 +569,119 @@ public class BattleRuntime implements DisposableBean {
         return snapshot;
     }
 
-    private BattleSession session() {
-        if (session == null) {
-            session = new BattleSession();
+    /**
+     * Reads the settings the engine's own demo battle starts with, once, and keeps them as this server's own.
+     *
+     * <p>Nothing here is invented: the demo party, its techniques and its enemy level are whatever the session
+     * would have opened with, and a battle that is destroyed leaves them standing.
+     */
+    private void ensureConfigured() {
+        if (configured) {
+            return;
         }
-        return session;
+        BattleSession demo = new BattleSession();
+        loadouts = List.copyOf(demo.partyLoadouts());
+        skillLevels = Map.copyOf(demo.partySkillLevels());
+        techniquesOn.clear();
+        for (int cid : demo.partyIds()) {
+            if (demo.techniqueOn(cid)) {
+                techniquesOn.add(cid);
+            }
+        }
+        BattleSession.Entry demoEntry = demo.entry();
+        entrant = demoEntry == null ? null : demoEntry.cid();
+        entryMethod = demoEntry == null ? EntryMethod.TECHNIQUE : demoEntry.method();
+        enemyLevel = demo.enemyLevel();
+        configured = true;
+    }
+
+    /**
+     * Keeps the chosen entrance applicable after the party or its technique switches changed. An entrance
+     * that is still valid is left alone; otherwise prefer a teammate whose technique is on, falling back to
+     * the first party member entering by map basic attack.
+     */
+    private void settleEntry() {
+        List<Integer> ids = partyIds();
+        if (ids.isEmpty()) {
+            entrant = null;
+            return;
+        }
+        boolean stillApplies = entrant != null && ids.contains(entrant)
+                && (entryMethod != EntryMethod.TECHNIQUE || techniquesOn.contains(entrant));
+        if (stillApplies) {
+            return;
+        }
+        boolean sameEntrant = entrant != null && ids.contains(entrant);
+        for (int cid : ids) {
+            if (techniquesOn.contains(cid) && !sameEntrant) {
+                entrant = cid;
+                entryMethod = EntryMethod.TECHNIQUE;
+                return;
+            }
+        }
+        if (sameEntrant) {
+            entryMethod = EntryMethod.MAP_ATTACK;
+            return;
+        }
+        entrant = ids.get(0);
+        entryMethod = techniquesOn.contains(entrant) ? EntryMethod.TECHNIQUE : EntryMethod.MAP_ATTACK;
+    }
+
+    /** The battle on screen, which has to exist and still be going for a command to mean anything. */
+    private BattleSession requireBattle() {
+        ensureConfigured();
+        BattleSession s = session;
+        if (s == null) {
+            throw new IllegalArgumentException("no battle is running; open one and start it");
+        }
+        if (s.isOver()) {
+            throw new IllegalArgumentException("the battle is over");
+        }
+        return s;
+    }
+
+    /** A running or finished battle holds the party, the equipment, the levels and the settings where they are. */
+    private void requireUnlocked() {
+        if (session != null) {
+            throw new IllegalArgumentException("the battle is running; close it before changing the party, "
+                    + "the equipment, the skill levels or the settings");
+        }
+    }
+
+    /** What a command leaves behind, and the moment a finished battle starts counting down to its destruction. */
+    private Snapshot after(BattleSession s) {
+        Snapshot shot = snapshot();
+        if (s.isOver()) {
+            scheduleDestroy();
+        }
+        return shot;
+    }
+
+    /**
+     * Destroys a finished battle after it has been on screen long enough to read its verdict.
+     *
+     * <p>Keyed by the generation, so a battle that was closed or started again in the meantime is never touched by
+     * an older countdown.
+     */
+    private void scheduleDestroy() {
+        long at = generation;
+        actor.schedule(() -> {
+            if (generation == at && session != null) {
+                session = null;
+                opened = false;
+                generation++;
+                publish(snapshot());
+            }
+        }, OVER_LINGER_SECONDS, TimeUnit.SECONDS);
+    }
+
+    private List<Integer> partyIds() {
+        return loadouts.stream().map(BattleSession.Loadout::cid).toList();
     }
 
     /** Every unit a command may name, by the id the wire uses. */
     private Map<String, CanHit> addressable() {
-        BattleSession s = session();
+        BattleSession s = requireBattle();
         Map<String, CanHit> byId = new LinkedHashMap<>();
         List<Character> party = s.party();
         for (int i = 0; i < party.size(); i++) {
@@ -344,7 +695,12 @@ public class BattleRuntime implements DisposableBean {
     }
 
     private Snapshot snapshot() {
-        BattleSession s = session();
+        ensureConfigured();
+        BattleSession s = session;
+        if (s == null) {
+            return unbuilt();
+        }
+
         Map<CanHit, String> ids = new IdentityHashMap<>();
         List<Character> party = s.party();
         List<Enemy> foes = s.enemies();
@@ -397,16 +753,10 @@ public class BattleRuntime implements DisposableBean {
             }
         }
 
-        Map<Integer, String> names = new LinkedHashMap<>();
-        for (PartyPicker.Choice choice : PartyPicker.roster()) {
-            names.put(choice.id(), choice.name());
-        }
-        List<TechniqueView> techniques = new ArrayList<>();
-        for (BattleSession.Slot slot : s.partySlots()) {
-            techniques.add(new TechniqueView(slot.cid(), names.getOrDefault(slot.cid(), "#" + slot.cid()),
-                    s.techniqueOn(slot.cid())));
-        }
-
+        String phase = s.isOver() ? Phase.OVER.name() : Phase.RUNNING.name();
+        BattleSession.Entry runningEntry = s.entry();
+        Integer shownEntrant = runningEntry == null ? entrant : runningEntry.cid();
+        String shownEntryMethod = (runningEntry == null ? entryMethod : runningEntry.method()).name();
         return new Snapshot(
                 s.status().name(), s.isOver(), s.hasStarted(),
                 s.awaitingOrders(), s.hasOrders(),
@@ -414,14 +764,45 @@ public class BattleRuntime implements DisposableBean {
                 s.nextActorName(), s.lastActor(), s.lastAction(), s.notice(),
                 ours, theirs, axis, skills, s.membersWithAReadyUltimate(),
                 log, opening, s.trimmedLogEntries(), s.logFilter().label(),
-                s.partyIds(), PartyPicker.MAX_MEMBERS,
-                techniques, s.enemyLevel(), BattleSession.enemyLevels(), loadoutsOf(s));
+                partyIds(), PartyPicker.MAX_MEMBERS,
+                techniques(), shownEntrant, shownEntryMethod,
+                enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
+                phase, true);
+    }
+
+    /** The screen while no battle is built: the party and the settings it would start with, and nothing else. */
+    private Snapshot unbuilt() {
+        String phase = opened ? Phase.ARMED.name() : Phase.IDLE.name();
+        return new Snapshot(
+                phase, false, false,
+                false, false,
+                0, 0, 0, 0,
+                "", "", "", "",
+                List.of(), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), 0, "all",
+                partyIds(), PartyPicker.MAX_MEMBERS,
+                techniques(), entrant, entryMethod.name(),
+                enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
+                phase, false);
+    }
+
+    /** One technique switch per party member, named the way the camps draw it. */
+    private List<TechniqueView> techniques() {
+        Map<Integer, String> names = new LinkedHashMap<>();
+        for (PartyPicker.Choice choice : PartyPicker.roster()) {
+            names.put(choice.id(), choice.name());
+        }
+        List<TechniqueView> out = new ArrayList<>();
+        for (int cid : partyIds()) {
+            out.add(new TechniqueView(cid, names.getOrDefault(cid, "#" + cid), techniquesOn.contains(cid)));
+        }
+        return out;
     }
 
     /** What the party wears, for the equipment screen. */
-    private static List<LoadoutView> loadoutsOf(BattleSession s) {
+    private List<LoadoutView> loadoutsOf() {
         List<LoadoutView> out = new ArrayList<>();
-        for (BattleSession.Loadout member : s.partyLoadouts()) {
+        for (BattleSession.Loadout member : loadouts) {
             BattleSession.WeaponSpec weapon = member.weapon();
             List<RelicView> relics = new ArrayList<>();
             for (BattleSession.RelicSpec relic : member.relics()) {
@@ -431,7 +812,7 @@ public class BattleRuntime implements DisposableBean {
                 }
                 relics.add(new RelicView(relic.setId(), relic.slot(), relic.star(), relic.level(), relic.main(), subs));
             }
-            Map<SkillType, Integer> levels = s.partySkillLevels().get(member.cid());
+            Map<SkillType, Integer> levels = skillLevels.get(member.cid());
             Map<String, Integer> wireLevels = new LinkedHashMap<>();
             if (levels != null) {
                 levels.forEach((slot, level) -> wireLevels.put(slot.name(), level));

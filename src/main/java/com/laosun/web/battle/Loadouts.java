@@ -22,18 +22,25 @@ import java.util.Map;
  */
 final class Loadouts {
 
+    /** How many times one sub-attribute may be promoted. */
+    static final int MAX_PROMOTE = 5;
+
+    /** The highest level one sub-attribute may reach. */
+    static final int MAX_SUB_LEVEL = 12;
+
     private Loadouts() {
     }
 
-    static List<BattleSession.Loadout> of(List<LoadoutRequest> requests) {
+    static List<BattleSession.Loadout> of(List<LoadoutRequest> requests, boolean unbounded) {
         List<BattleSession.Loadout> members = new ArrayList<>();
         for (LoadoutRequest request : requests) {
-            members.add(of(request));
+            members.add(of(request, unbounded));
         }
         return members;
     }
 
-    static BattleSession.Loadout of(LoadoutRequest request) {
+    static BattleSession.Loadout of(LoadoutRequest request, boolean unbounded) {
+        checkSubs(request, unbounded);
         int level = request.level() == null ? BattleSession.pickedLevel() : request.level();
         WeaponRequest weapon = request.weapon();
         BattleSession.WeaponSpec spec = weapon == null ? null
@@ -52,6 +59,35 @@ final class Loadouts {
             }
         }
         return new BattleSession.Loadout(request.cid(), level, spec, relics);
+    }
+
+    /**
+     * The game's own limits on a sub-attribute, refused here so no screen can build a piece the game could never
+     * roll. The engine itself only knows one of the two ({@code level <= (promote + 1) * 2}, checked in
+     * {@link BattleSession#relicOf}), and it is that one that still applies when these are lifted.
+     *
+     * @param request  the member and what it wears
+     * @param unbounded whether the limits are lifted
+     */
+    private static void checkSubs(LoadoutRequest request, boolean unbounded) {
+        if (unbounded || request.relics() == null) {
+            return;
+        }
+        for (RelicRequest relic : request.relics()) {
+            if (relic.subs() == null) {
+                continue;
+            }
+            for (SubRequest sub : relic.subs()) {
+                if (sub.promoteLevel() > MAX_PROMOTE) {
+                    throw new IllegalArgumentException("sub attribute " + sub.type() + " can be promoted at most "
+                            + MAX_PROMOTE + " times, not " + sub.promoteLevel());
+                }
+                if (sub.attributeLevel() > MAX_SUB_LEVEL) {
+                    throw new IllegalArgumentException("sub attribute " + sub.type() + " level must be 0-"
+                            + MAX_SUB_LEVEL + ", not " + sub.attributeLevel());
+                }
+            }
+        }
     }
 
     /** The skill levels every request states, by cid; a member who states none is left out. */

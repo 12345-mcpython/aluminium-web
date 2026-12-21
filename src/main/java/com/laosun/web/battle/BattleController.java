@@ -2,11 +2,13 @@ package com.laosun.web.battle;
 
 import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AdvanceRequest;
+import com.laosun.web.battle.Views.EntryRequest;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.MemberRequest;
+import com.laosun.web.battle.Views.LevelsRequest;
 import com.laosun.web.battle.Views.OrderRequest;
+import com.laosun.web.battle.Views.PartyRequest;
 import com.laosun.web.battle.Views.PreviewView;
-import com.laosun.web.battle.Views.ResetRequest;
 import com.laosun.web.battle.Views.SettingsRequest;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillLevelsRequest;
@@ -94,6 +96,36 @@ public class BattleController {
         return runtime.stream();
     }
 
+    /**
+     * Opens a battle. Nothing is built until it is started.
+     *
+     * @return the screen afterwards
+     */
+    @PostMapping("/open")
+    public Snapshot open() {
+        return runtime.open();
+    }
+
+    /**
+     * Starts the open battle, which is where the engine builds it.
+     *
+     * @return the screen afterwards
+     */
+    @PostMapping("/start")
+    public Snapshot start() {
+        return runtime.start();
+    }
+
+    /**
+     * Destroys the battle on screen, started or not; the party and the settings stay for the next one.
+     *
+     * @return the screen afterwards
+     */
+    @PostMapping("/close")
+    public Snapshot close() {
+        return runtime.close();
+    }
+
     @PostMapping("/order")
     public Snapshot order(@RequestBody OrderRequest body) {
         return runtime.order(body.slot(), body.target());
@@ -119,6 +151,14 @@ public class BattleController {
         return runtime.technique(body.cid());
     }
 
+    @PostMapping("/entrant")
+    public Snapshot entrant(@RequestBody EntryRequest body) {
+        if (body.cid() == null) {
+            throw new IllegalArgumentException("an entrant needs a party character id");
+        }
+        return runtime.entrant(body.cid(), body.method());
+    }
+
     @PostMapping("/filter")
     public Snapshot filter() {
         return runtime.filter();
@@ -126,13 +166,41 @@ public class BattleController {
 
     @PostMapping("/settings")
     public Snapshot settings(@RequestBody(required = false) SettingsRequest body) {
-        return runtime.settings(body == null ? null : body.enemyLevel());
+        return runtime.settings(body == null ? null : body.enemyLevel(),
+                body == null ? null : body.unboundedRelics());
     }
 
-    @PostMapping("/reset")
-    public Snapshot reset(@RequestBody(required = false) ResetRequest body) {
-        return runtime.reset(body == null ? null : body.ids(), body == null ? null : body.techniques(),
-                body == null ? null : body.loadouts());
+    /**
+     * Names the party the next battle is built with.
+     *
+     * @param body the party and whose technique is declared
+     * @return the screen afterwards
+     */
+    @PostMapping("/party")
+    public Snapshot party(@RequestBody PartyRequest body) {
+        return runtime.party(body.ids(), body.techniques());
+    }
+
+    /**
+     * Names what the whole party wears for the next battle, and the skill levels it is built at.
+     *
+     * @param body one member per entry, in slot order
+     * @return the screen afterwards
+     */
+    @PostMapping("/loadouts")
+    public Snapshot loadouts(@RequestBody List<LoadoutRequest> body) {
+        return runtime.loadouts(body);
+    }
+
+    /**
+     * Names the skill levels the next battle is built at.
+     *
+     * @param body cid to slot to level
+     * @return the screen afterwards
+     */
+    @PostMapping("/levels")
+    public Snapshot levels(@RequestBody LevelsRequest body) {
+        return runtime.levels(body.levels());
     }
 
     /**

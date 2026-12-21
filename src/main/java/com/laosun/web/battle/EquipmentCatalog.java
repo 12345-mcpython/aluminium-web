@@ -4,6 +4,7 @@ import com.laosun.aluminium.content.Constant;
 import com.laosun.aluminium.data.RelicSets;
 import com.laosun.aluminium.data.RelicTriggerTables;
 import com.laosun.aluminium.enums.AttributeType;
+import com.laosun.aluminium.enums.Path;
 import com.laosun.aluminium.enums.RelicType;
 import com.laosun.aluminium.equipment.Relic;
 import com.laosun.aluminium.model.RelicMainAttribute;
@@ -118,7 +119,23 @@ public final class EquipmentCatalog {
             attributes.put(type.name(), PlainText.attributeName(type));
         }
 
-        return new EquipmentView(weapons, sets, slots, slotNames, mainAttributes, subAttributes, attributes);
+        // The engine's own Path table names the nine paths in Chinese, and `weapons.json` stores a light cone's
+        // path in `type` using the very words `Path.fromMt` reads -- the same join `StageFactory` uses to pick a
+        // cone for a path. So the label a screen shows is the engine's, not a second table written here.
+        List<Map.Entry<String, String>> paths = new ArrayList<>();
+        for (String name : Path.names()) {
+            Path path = Path.fromNameOrNull(name);
+            if (path != null && path != Path.OTHER) {
+                paths.add(Map.entry(path.getMt(), name));
+            }
+        }
+        java.text.Collator byName = java.text.Collator.getInstance(java.util.Locale.CHINA);
+        paths.sort((left, right) -> byName.compare(left.getValue(), right.getValue()));
+        Map<String, String> pathNames = new LinkedHashMap<>();
+        paths.forEach(entry -> pathNames.put(entry.getKey(), entry.getValue()));
+
+        return new EquipmentView(weapons, sets, slots, slotNames, mainAttributes, subAttributes, attributes,
+                pathNames);
     }
 
     /**
