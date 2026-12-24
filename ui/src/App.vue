@@ -141,10 +141,10 @@ const pickedRounds = computed(() => {
   if (!e) return null
   return picker.value.starward ? e.starward.rounds : e.rounds
 })
-const pickedBuffs = computed(() => {
+const pickedEffects = computed(() => {
   const e = pickedEntry.value
   if (!e) return []
-  return (picker.value.starward ? e.starward.buffs : e.buffs) || []
+  return (picker.value.starward ? e.starward.effects : e.effects) || []
 })
 
 function locateStage(stageId) {
@@ -1333,14 +1333,15 @@ onUnmounted(() => {
           当前：{{ currentStageLabel }}。常规与星启随时可切换，不需要先通关；星启只出现在带星启变体的关卡上。
         </p>
         <p v-if="pickedRounds != null" class="hint">轮次上限：{{ pickedRounds }} 轮，超过后判负。</p>
-        <ul v-if="pickedBuffs.length" class="states stage-buffs">
-          <li v-for="b in pickedBuffs" :key="b.id">
-            <b>{{ b.name || '关卡效果 #' + b.id }}</b>
+        <ul v-if="pickedEffects.length" class="states stage-buffs">
+          <li v-for="b in pickedEffects" :key="b.key">
+            <b>{{ b.name || b.key }}</b>
+            <span v-if="b.modelled" class="tag">已接入</span>
             <small class="why">{{ b.desc }}</small>
           </li>
         </ul>
-        <small v-if="pickedBuffs.length" class="hint">
-          以上关卡效果来自游戏数据，目前仅作展示；关卡效果的实际结算尚未接入。轮次上限已生效。
+        <small v-if="pickedEffects.length" class="hint">
+          以上关卡效果来自游戏数据。「已接入」的效果由引擎按规则结算；其余仅作展示，实际结算尚未接入。轮次上限已生效。
         </small>
         <div class="switches">
           <button :disabled="busy || !snap.stageId" @click="useDemoStage">使用演示关卡</button>
