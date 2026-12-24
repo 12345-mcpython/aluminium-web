@@ -88,10 +88,22 @@ public final class Views {
     /**
      * One stage of an endgame entry, or of its Starward variant.
      *
-     * @param name  the display name
-     * @param nodes the stage ids, in node order
+     * @param name   the display name
+     * @param nodes  the stage ids, in node order
+     * @param rounds the game's round limit, or {@code null}
+     * @param buffs  the stage's MazeBuff texts
      */
-    public record StarwardView(String name, List<Integer> nodes) {
+    public record StarwardView(String name, List<Integer> nodes, Integer rounds, List<BuffView> buffs) {
+    }
+
+    /**
+     * One MazeBuff the stage's challenge table attaches to it.
+     *
+     * @param id   its id
+     * @param name its Chinese name, possibly empty when the game's text table has none
+     * @param desc its effect text
+     */
+    public record BuffView(int id, String name, String desc) {
     }
 
     /**
@@ -101,8 +113,11 @@ public final class Views {
      * @param name     its display name
      * @param nodes    stage ids of its normal nodes
      * @param starward its Starward variant, or {@code null} when it has none
+     * @param rounds   the round limit, or {@code null}
+     * @param buffs    the stage's MazeBuff texts
      */
-    public record EndgameEntryView(int id, String name, List<Integer> nodes, StarwardView starward) {
+    public record EndgameEntryView(int id, String name, List<Integer> nodes, StarwardView starward,
+                                   Integer rounds, List<BuffView> buffs) {
     }
 
     /** One season / period of an endgame mode. */
@@ -278,7 +293,8 @@ public final class Views {
                            List<LoadoutView> loadouts, boolean unboundedRelics,
                            List<ExRankChoiceView> exRanks,
                            String phase, boolean locked,
-                           Integer stageId, int wave, int waveCount) {
+                           Integer stageId, int wave, int waveCount,
+                           Integer roundLimit, Integer roundsLeft) {
     }
 
     /**

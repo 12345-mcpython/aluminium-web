@@ -26,13 +26,23 @@ public final class EndgameCatalog {
                 List<Views.EndgameEntryView> entries = new ArrayList<>();
                 for (EndgameModes.Entry entry : season.entries()) {
                     Views.StarwardView starward = entry.starward() == null ? null
-                            : new Views.StarwardView(entry.starward().name(), entry.starward().nodes());
-                    entries.add(new Views.EndgameEntryView(entry.id(), entry.name(), entry.nodes(), starward));
+                            : new Views.StarwardView(entry.starward().name(), entry.starward().nodes(),
+                                    entry.starward().rounds(), buffs(entry.starward().buffs()));
+                    entries.add(new Views.EndgameEntryView(entry.id(), entry.name(), entry.nodes(), starward,
+                            entry.rounds(), buffs(entry.buffs())));
                 }
                 seasons.add(new Views.EndgameSeasonView(season.id(), entries));
             }
             modes.add(new Views.EndgameModeView(mode.id(), mode.name(), mode.english(), mode.starward(), seasons));
         }
         return new Views.EndgameView(modes);
+    }
+
+    private static List<Views.BuffView> buffs(List<Integer> ids) {
+        List<Views.BuffView> out = new ArrayList<>();
+        for (EndgameModes.BuffText buff : EndgameModes.buffs(ids)) {
+            out.add(new Views.BuffView(buff.id(), buff.name(), buff.desc()));
+        }
+        return out;
     }
 }

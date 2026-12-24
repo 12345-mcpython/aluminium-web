@@ -839,7 +839,7 @@ public class BattleRuntime implements DisposableBean {
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
                 phase, true,
-                stageId, s.wave(), s.waveCount());
+                stageId, s.wave(), s.waveCount(), s.roundLimit(), s.roundsLeft());
     }
 
     /** The screen while no battle is built: the party and the settings it would start with, and nothing else. */
@@ -857,7 +857,7 @@ public class BattleRuntime implements DisposableBean {
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
                 phase, false,
-                stageId, 0, 0);
+                stageId, 0, 0, null, null);
     }
 
     /** One technique switch per party member, named the way the camps draw it. */
