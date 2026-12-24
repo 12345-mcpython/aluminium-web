@@ -38,9 +38,15 @@ public class EndgameSelectionTest {
         Views.EndgameEntryView lastEntry = lastSeason.entries().get(lastSeason.entries().size() - 1);
         Assertions.assertEquals(30, lastEntry.rounds(), "the round limit reaches the picker");
         Assertions.assertEquals(45, lastEntry.starward().rounds(), "the Starward round limit does too");
-        Assertions.assertFalse(lastEntry.buffs().isEmpty(), "the stage's MazeBuff reaches the picker");
-        Assertions.assertEquals("记忆紊流", lastEntry.buffs().get(0).name());
-        Assertions.assertFalse(lastEntry.buffs().get(0).desc().isBlank());
+        Assertions.assertFalse(lastEntry.effects().isEmpty(), "the stage's effect text reaches the picker");
+        Assertions.assertEquals("记忆紊流", lastEntry.effects().get(0).name());
+        Assertions.assertFalse(lastEntry.effects().get(0).desc().isBlank());
+        boolean hasModelled = view.modes().stream()
+                .flatMap(m -> m.seasons().stream())
+                .flatMap(s -> s.entries().stream())
+                .flatMap(e -> e.effects().stream())
+                .anyMatch(Views.EffectView::modelled);
+        Assertions.assertTrue(hasModelled, "the modelled stage effects are marked for the screen");
     }
 
     @Test
