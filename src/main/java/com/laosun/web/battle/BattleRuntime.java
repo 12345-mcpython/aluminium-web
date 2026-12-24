@@ -2,6 +2,7 @@ package com.laosun.web.battle;
 
 import com.laosun.aluminium.battle.EntryMethod;
 import com.laosun.aluminium.data.ExRanks;
+import com.laosun.aluminium.data.EndgameModes;
 import com.laosun.aluminium.entity.CanHit;
 import com.laosun.aluminium.entity.Character;
 import com.laosun.aluminium.entity.Enemy;
@@ -113,6 +114,9 @@ public class BattleRuntime implements DisposableBean {
     /** The level the next battle's enemies are built at. */
     private int enemyLevel;
 
+    /** The endgame stage the next battle is built from, or {@code null} for the demo battle. */
+    private Integer stageId;
+
     /** Whether relics may break the game's own limits; off by default, and a setting rather than a request flag. */
     private boolean unboundedRelics;
 
@@ -193,6 +197,7 @@ public class BattleRuntime implements DisposableBean {
             BattleSession built = new BattleSession();
             try {
                 built.enemyLevel(enemyLevel);
+                built.stage(stageId);
                 built.resetWithLoadouts(loadouts, new LinkedHashSet<>(techniquesOn), skillLevels,
                         entrant == null ? null : new BattleSession.Entry(entrant, entryMethod));
             } catch (IllegalArgumentException refused) {
@@ -220,6 +225,27 @@ public class BattleRuntime implements DisposableBean {
             session = null;
             opened = false;
             generation++;
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Chooses the endgame stage the NEXT battle is built from. {@code null} returns to the demo battle.
+     *
+     * <p>The choice is a setting like the enemy level: it never reaches into the battle on screen, and it
+     * survives a destroyed battle. Only a stage named by the endgame catalog is accepted.
+     *
+     * @param stageId the stage id, or {@code null} for the demo battle
+     * @return the screen afterwards
+     */
+    public Snapshot stage(Integer stageId) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (stageId != null && !EndgameModes.hasStage(stageId)) {
+                throw new IllegalArgumentException("stage " + stageId + " is not an endgame stage");
+            }
+            this.stageId = stageId;
             return snapshot();
         }));
     }
@@ -623,6 +649,7 @@ public class BattleRuntime implements DisposableBean {
         entrant = demoEntry == null ? null : demoEntry.cid();
         entryMethod = demoEntry == null ? EntryMethod.TECHNIQUE : demoEntry.method();
         enemyLevel = demo.enemyLevel();
+        stageId = demo.stageId();
         configured = true;
     }
 
@@ -811,7 +838,8 @@ public class BattleRuntime implements DisposableBean {
                 techniques(), shownEntrant, shownEntryMethod,
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
-                phase, true);
+                phase, true,
+                stageId, s.wave(), s.waveCount());
     }
 
     /** The screen while no battle is built: the party and the settings it would start with, and nothing else. */
@@ -828,7 +856,8 @@ public class BattleRuntime implements DisposableBean {
                 techniques(), entrant, entryMethod.name(),
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
-                phase, false);
+                phase, false,
+                stageId, 0, 0);
     }
 
     /** One technique switch per party member, named the way the camps draw it. */

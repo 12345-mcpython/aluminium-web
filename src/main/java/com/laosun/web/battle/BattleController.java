@@ -3,6 +3,7 @@ package com.laosun.web.battle;
 import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AdvanceRequest;
 import com.laosun.web.battle.Views.EntryRequest;
+import com.laosun.web.battle.Views.EndgameView;
 import com.laosun.web.battle.Views.ExRankRequest;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.MemberRequest;
@@ -12,6 +13,7 @@ import com.laosun.web.battle.Views.PartyRequest;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RosterView;
 import com.laosun.web.battle.Views.SettingsRequest;
+import com.laosun.web.battle.Views.StageRequest;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillLevelsRequest;
 import com.laosun.web.battle.Views.EquipmentView;
@@ -53,6 +55,16 @@ public class BattleController {
     @GetMapping("/equipment")
     public EquipmentView equipment() {
         return EquipmentCatalog.build();
+    }
+
+    /**
+     * The endgame modes, their seasons, entries, nodes and Starward variants.
+     *
+     * @return the catalog
+     */
+    @GetMapping("/endgame")
+    public EndgameView endgame() {
+        return EndgameCatalog.view();
     }
 
     /**
@@ -178,6 +190,17 @@ public class BattleController {
     public Snapshot settings(@RequestBody(required = false) SettingsRequest body) {
         return runtime.settings(body == null ? null : body.enemyLevel(),
                 body == null ? null : body.unboundedRelics());
+    }
+
+    /**
+     * Chooses the endgame stage the next battle is built from; a null id returns to the demo battle.
+     *
+     * @param body the stage id
+     * @return the screen afterwards
+     */
+    @PostMapping("/stage")
+    public Snapshot stage(@RequestBody(required = false) StageRequest body) {
+        return runtime.stage(body == null ? null : body.stageId());
     }
 
     /**

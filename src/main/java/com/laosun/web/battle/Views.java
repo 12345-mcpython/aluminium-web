@@ -86,6 +86,43 @@ public final class Views {
     }
 
     /**
+     * One stage of an endgame entry, or of its Starward variant.
+     *
+     * @param name  the display name
+     * @param nodes the stage ids, in node order
+     */
+    public record StarwardView(String name, List<Integer> nodes) {
+    }
+
+    /**
+     * One difficulty / floor of an endgame mode.
+     *
+     * @param id       the entry id
+     * @param name     its display name
+     * @param nodes    stage ids of its normal nodes
+     * @param starward its Starward variant, or {@code null} when it has none
+     */
+    public record EndgameEntryView(int id, String name, List<Integer> nodes, StarwardView starward) {
+    }
+
+    /** One season / period of an endgame mode. */
+    public record EndgameSeasonView(int id, List<EndgameEntryView> entries) {
+    }
+
+    /** One endgame mode: Chaos Memory, Pure Fiction, Apocalyptic Shadow or Anomaly Arbitration. */
+    public record EndgameModeView(String id, String name, String english, boolean starward,
+                                  List<EndgameSeasonView> seasons) {
+    }
+
+    /** The whole endgame catalog the stage picker reads. */
+    public record EndgameView(List<EndgameModeView> modes) {
+    }
+
+    /** Chooses the stage for the next battle, or {@code null} for the demo battle. */
+    public record StageRequest(Integer stageId) {
+    }
+
+    /**
      * One stat a light cone or a set bonus grants, as the engine applies it.
      *
      * @param attribute the attribute, by enum name
@@ -240,7 +277,8 @@ public final class Views {
                            int enemyLevel, List<Integer> enemyLevels,
                            List<LoadoutView> loadouts, boolean unboundedRelics,
                            List<ExRankChoiceView> exRanks,
-                           String phase, boolean locked) {
+                           String phase, boolean locked,
+                           Integer stageId, int wave, int waveCount) {
     }
 
     /**
