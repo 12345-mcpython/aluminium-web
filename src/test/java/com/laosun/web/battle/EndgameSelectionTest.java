@@ -32,6 +32,15 @@ public class EndgameSelectionTest {
                 .filter(e -> e.starward() != null)
                 .count();
         Assertions.assertTrue(starwardEntries > 0, "Starward entries are exposed to the picker");
+
+        Views.EndgameModeView memory = view.modes().get(0);
+        Views.EndgameSeasonView lastSeason = memory.seasons().get(memory.seasons().size() - 1);
+        Views.EndgameEntryView lastEntry = lastSeason.entries().get(lastSeason.entries().size() - 1);
+        Assertions.assertEquals(30, lastEntry.rounds(), "the round limit reaches the picker");
+        Assertions.assertEquals(45, lastEntry.starward().rounds(), "the Starward round limit does too");
+        Assertions.assertFalse(lastEntry.buffs().isEmpty(), "the stage's MazeBuff reaches the picker");
+        Assertions.assertEquals("记忆紊流", lastEntry.buffs().get(0).name());
+        Assertions.assertFalse(lastEntry.buffs().get(0).desc().isBlank());
     }
 
     @Test
@@ -69,6 +78,8 @@ public class EndgameSelectionTest {
             Assertions.assertEquals(starwardStage, started.stageId(), "the started screen reports the chosen stage");
             Assertions.assertEquals(stage.waveCount(), started.waveCount());
             Assertions.assertEquals(1, started.wave());
+            Assertions.assertEquals(45, started.roundLimit(), "the Starward round limit reaches the snapshot");
+            Assertions.assertEquals(45, started.roundsLeft());
             Assertions.assertEquals(stage.monsterIds(0).size(), started.enemies().size(),
                     "the field holds the stage's first wave");
             Assertions.assertTrue(started.enemies().stream()
