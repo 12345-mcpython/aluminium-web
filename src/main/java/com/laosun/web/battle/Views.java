@@ -93,17 +93,18 @@ public final class Views {
      * @param rounds the game's round limit, or {@code null}
      * @param buffs  the stage's MazeBuff texts
      */
-    public record StarwardView(String name, List<Integer> nodes, Integer rounds, List<BuffView> buffs) {
+    public record StarwardView(String name, List<Integer> nodes, Integer rounds, List<EffectView> effects) {
     }
 
     /**
-     * One MazeBuff the stage's challenge table attaches to it.
+     * One stage effect the catalog attaches to a stage.
      *
-     * @param id   its id
-     * @param name its Chinese name, possibly empty when the game's text table has none
-     * @param desc its effect text
+     * @param key      the project-internal effect key (also the rule file's name)
+     * @param name     its Chinese name, possibly empty when the game's text table has none
+     * @param desc     its effect text
+     * @param modelled whether the project's trigger DSL models this effect
      */
-    public record BuffView(int id, String name, String desc) {
+    public record EffectView(String key, String name, String desc, boolean modelled) {
     }
 
     /**
@@ -114,10 +115,10 @@ public final class Views {
      * @param nodes    stage ids of its normal nodes
      * @param starward its Starward variant, or {@code null} when it has none
      * @param rounds   the round limit, or {@code null}
-     * @param buffs    the stage's MazeBuff texts
+     * @param effects  the stage's effect texts
      */
     public record EndgameEntryView(int id, String name, List<Integer> nodes, StarwardView starward,
-                                   Integer rounds, List<BuffView> buffs) {
+                                   Integer rounds, List<EffectView> effects) {
     }
 
     /** One season / period of an endgame mode. */
