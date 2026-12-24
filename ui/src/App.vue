@@ -136,6 +136,16 @@ const pickerNodes = computed(() => {
   if (!pickedEntry.value) return []
   return picker.value.starward ? pickedEntry.value.starward.nodes : pickedEntry.value.nodes
 })
+const pickedRounds = computed(() => {
+  const e = pickedEntry.value
+  if (!e) return null
+  return picker.value.starward ? e.starward.rounds : e.rounds
+})
+const pickedBuffs = computed(() => {
+  const e = pickedEntry.value
+  if (!e) return []
+  return (picker.value.starward ? e.starward.buffs : e.buffs) || []
+})
 
 function locateStage(stageId) {
   for (const m of modes.value) {
@@ -1322,6 +1332,16 @@ onUnmounted(() => {
         <p class="hint">
           当前：{{ currentStageLabel }}。常规与星启随时可切换，不需要先通关；星启只出现在带星启变体的关卡上。
         </p>
+        <p v-if="pickedRounds != null" class="hint">轮次上限：{{ pickedRounds }} 轮，超过后判负。</p>
+        <ul v-if="pickedBuffs.length" class="states stage-buffs">
+          <li v-for="b in pickedBuffs" :key="b.id">
+            <b>{{ b.name || '关卡效果 #' + b.id }}</b>
+            <small class="why">{{ b.desc }}</small>
+          </li>
+        </ul>
+        <small v-if="pickedBuffs.length" class="hint">
+          以上关卡效果来自游戏数据，目前仅作展示；关卡效果的实际结算尚未接入。轮次上限已生效。
+        </small>
         <div class="switches">
           <button :disabled="busy || !snap.stageId" @click="useDemoStage">使用演示关卡</button>
         </div>
@@ -1771,6 +1791,7 @@ onUnmounted(() => {
         </span>
         <span v-if="snap.stageId != null" class="pill">关卡 {{ currentStageLabel }}</span>
         <span v-else class="pill">敌人等级 {{ snap.enemyLevel }}</span>
+        <span v-if="snap.roundLimit != null" class="pill">轮次上限 {{ snap.roundLimit }}</span>
       </div>
       <ul class="standby-members">
         <li v-for="m in standbyMembers" :key="m.cid">
@@ -1797,6 +1818,7 @@ onUnmounted(() => {
         <span class="pill">第 {{ snap.round }} 轮</span>
         <span v-if="snap.stageId != null" class="pill">{{ currentStageLabel }}</span>
         <span v-if="snap.waveCount > 1" class="pill">波次 {{ snap.wave }}/{{ snap.waveCount }}</span>
+        <span v-if="snap.roundLimit != null" class="pill">剩余轮次 {{ snap.roundsLeft }}/{{ snap.roundLimit }}</span>
         <span class="pill">已行动 {{ snap.turnsTaken }}</span>
         <span class="pill">战技点 {{ snap.skillPoints }}/{{ snap.maxSkillPoints }}</span>
         <span v-if="nextActor" class="pill next">下一位 {{ nextActor }}</span>
