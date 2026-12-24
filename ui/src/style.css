@@ -723,6 +723,16 @@ button small {
   gap: 12px;
 }
 
+/* Endgame stage picker: the four mode buttons, with the chosen one outlined like the other picked controls. */
+.stage-mode {
+  padding: 4px 12px;
+}
+.stage-mode.chosen {
+  border-color: var(--warn);
+  color: var(--warn);
+  font-weight: 600;
+}
+
 .pick-tech {
   display: flex;
   flex-wrap: wrap;

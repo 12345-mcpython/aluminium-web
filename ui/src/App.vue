@@ -103,6 +103,165 @@ const exRanks = computed(() => (snap.value ? snap.value.exRanks || [] : []))
 const enemyLevels = computed(() => (snap.value ? snap.value.enemyLevels : []))
 const entrantTechniqueOn = computed(() => techniques.value.some((t) => t.cid === snap.value?.entrant && t.on))
 
+// ------------------------------------------------------- endgame stages (four modes, normal / Starward)
+
+const endgame = ref(null)
+const picker = ref({ modeId: 'memory', seasonId: null, entryId: null, starward: false, nodeIndex: 0 })
+
+const modes = computed(() => (endgame.value ? endgame.value.modes : []))
+const pickedMode = computed(() => modes.value.find((m) => m.id === picker.value.modeId) || modes.value[0] || null)
+
+// Starward is offered only by the modes that have it, and only for the seasons whose entry carries a
+// Starward variant. Both directions stay available at all times: no clear is required.
+const pickerSeasons = computed(() => {
+  if (!pickedMode.value) return []
+  const list = pickedMode.value.seasons
+  return picker.value.starward ? list.filter((s) => s.entries.some((e) => e.starward)) : list
+})
+const pickedSeason = computed(() => {
+  const list = pickerSeasons.value
+  return list.find((s) => s.id === picker.value.seasonId) || list[list.length - 1] || null
+})
+const pickerEntries = computed(() => {
+  if (!pickedSeason.value) return []
+  return picker.value.starward
+    ? pickedSeason.value.entries.filter((e) => e.starward)
+    : pickedSeason.value.entries
+})
+const pickedEntry = computed(() => {
+  const list = pickerEntries.value
+  return list.find((e) => e.id === picker.value.entryId) || list[list.length - 1] || null
+})
+const pickerNodes = computed(() => {
+  if (!pickedEntry.value) return []
+  return picker.value.starward ? pickedEntry.value.starward.nodes : pickedEntry.value.nodes
+})
+
+function locateStage(stageId) {
+  for (const m of modes.value) {
+    for (const s of m.seasons) {
+      for (const e of s.entries) {
+        if (e.starward && e.starward.nodes && e.starward.nodes.includes(stageId)) {
+          return {
+            modeId: m.id,
+            seasonId: s.id,
+            entryId: e.id,
+            starward: true,
+            nodeIndex: e.starward.nodes.indexOf(stageId)
+          }
+        }
+      }
+    }
+  }
+  for (const m of modes.value) {
+    for (const s of m.seasons) {
+      for (const e of s.entries) {
+        if (e.nodes && e.nodes.includes(stageId)) {
+          return {
+            modeId: m.id,
+            seasonId: s.id,
+            entryId: e.id,
+            starward: false,
+            nodeIndex: e.nodes.indexOf(stageId)
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function initPicker(stageId) {
+  const found = stageId == null ? null : locateStage(stageId)
+  if (found) {
+    picker.value = found
+    return
+  }
+  const m = modes.value[0]
+  const s = m ? m.seasons[m.seasons.length - 1] : null
+  const e = s ? s.entries[s.entries.length - 1] : null
+  picker.value = {
+    modeId: m ? m.id : 'memory',
+    seasonId: s ? s.id : null,
+    entryId: e ? e.id : null,
+    starward: false,
+    nodeIndex: 0
+  }
+}
+
+// Keeps the three dropdowns coherent after a mode change: pick the last season / entry of whatever is now shown.
+function normalizePicker() {
+  if (!pickedMode.value) return
+  if (picker.value.starward && !pickedMode.value.starward) {
+    picker.value.starward = false
+  }
+  const seasons = pickerSeasons.value
+  if (!seasons.some((s) => s.id === picker.value.seasonId)) {
+    picker.value.seasonId = seasons.length ? seasons[seasons.length - 1].id : null
+  }
+  const entries = pickerEntries.value
+  if (!entries.some((e) => e.id === picker.value.entryId)) {
+    picker.value.entryId = entries.length ? entries[entries.length - 1].id : null
+  }
+  const nodes = pickerNodes.value
+  if (picker.value.nodeIndex >= nodes.length) {
+    picker.value.nodeIndex = 0
+  }
+}
+
+async function applyStage() {
+  const nodes = pickerNodes.value
+  const id = nodes[picker.value.nodeIndex]
+  if (id === undefined) return
+  await run(() => api.stage(id))
+}
+
+async function chooseMode(id) {
+  picker.value = { modeId: id, seasonId: null, entryId: null, starward: false, nodeIndex: 0 }
+  normalizePicker()
+  await applyStage()
+}
+
+async function chooseStarward(on) {
+  if (on && !pickedMode.value?.starward) return
+  picker.value.starward = Boolean(on)
+  picker.value.nodeIndex = 0
+  if (picker.value.starward) {
+    picker.value.entryId = null
+  }
+  normalizePicker()
+  await applyStage()
+}
+
+async function chooseSeason() {
+  picker.value.entryId = null
+  picker.value.nodeIndex = 0
+  normalizePicker()
+  await applyStage()
+}
+
+async function chooseEntry() {
+  picker.value.nodeIndex = 0
+  normalizePicker()
+  await applyStage()
+}
+
+const useDemoStage = () => run(() => api.stage(null))
+
+const currentStageLabel = computed(() => {
+  if (!snap.value || snap.value.stageId == null) return '演示关卡'
+  const found = locateStage(snap.value.stageId)
+  if (!found) return '关卡 ' + snap.value.stageId
+  const m = modes.value.find((x) => x.id === found.modeId)
+  const s = m && m.seasons.find((x) => x.id === found.seasonId)
+  const e = s && s.entries.find((x) => x.id === found.entryId)
+  const parts = [m ? m.name : found.modeId, '第 ' + found.seasonId + ' 期']
+  if (e) parts.push(e.name)
+  if (found.starward) parts.push('星启模式')
+  parts.push('节点 ' + (found.nodeIndex + 1))
+  return parts.join(' · ')
+})
+
 // Our own turn has to be ordered before it can be taken: an inserted ultimate is not a turn.
 const needsOrder = computed(() => Boolean(snap.value && snap.value.awaitingOrders && !snap.value.hasOrders))
 
@@ -1048,6 +1207,8 @@ onMounted(async () => {
     if (snap.value) {
       seenTotal = (snap.value.trimmed || 0) + snap.value.log.length
     }
+    endgame.value = await api.endgame()
+    initPicker(snap.value ? snap.value.stageId : null)
     // A report link can name its screen: /?view=report opens the captured-battle page directly.
     const wanted = new URLSearchParams(location.search).get('view')
     if (wanted === 'report') {
@@ -1079,7 +1240,8 @@ onUnmounted(() => {
       <div class="menu-party">
         <span class="hint">当前队伍</span>
         <span v-for="t in techniques" :key="t.cid" class="pill">{{ t.nameCn || t.name }}</span>
-        <span class="pill">敌人等级 {{ snap.enemyLevel }}</span>
+        <span v-if="snap.stageId != null" class="pill">关卡 {{ currentStageLabel }}</span>
+        <span v-else class="pill">敌人等级 {{ snap.enemyLevel }}</span>
         <span class="pill">最多 {{ maxMembers }} 人</span>
       </div>
       <div class="menu-actions">
@@ -1100,6 +1262,72 @@ onUnmounted(() => {
     <section v-else-if="view === 'settings'" class="settings">
       <h1>设定</h1>
       <div class="setting">
+        <span>关卡</span>
+        <div class="switches">
+          <button
+            v-for="m in modes"
+            :key="m.id"
+            class="stage-mode"
+            :class="{ chosen: pickedMode && pickedMode.id === m.id }"
+            :disabled="busy"
+            @click="chooseMode(m.id)"
+          >
+            {{ m.name }}
+          </button>
+        </div>
+        <div v-if="pickedMode && pickedMode.starward" class="switches">
+          <label>
+            <input
+              type="radio"
+              name="starward"
+              :checked="!picker.starward"
+              :disabled="busy"
+              @change="chooseStarward(false)"
+            />
+            常规模式
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="starward"
+              :checked="picker.starward"
+              :disabled="busy"
+              @change="chooseStarward(true)"
+            />
+            星启模式
+          </label>
+        </div>
+        <div class="switches">
+          <label>
+            期数
+            <select v-model.number="picker.seasonId" :disabled="busy" @change="chooseSeason">
+              <option v-for="s in pickerSeasons" :key="s.id" :value="s.id">第 {{ s.id }} 期</option>
+            </select>
+          </label>
+          <label>
+            关卡
+            <select v-model.number="picker.entryId" :disabled="busy" @change="chooseEntry">
+              <option v-for="e in pickerEntries" :key="e.id" :value="e.id">
+                {{ e.name }}
+              </option>
+            </select>
+          </label>
+          <label v-if="pickerNodes.length > 1">
+            节点
+            <select v-model.number="picker.nodeIndex" :disabled="busy" @change="applyStage">
+              <option v-for="(stage, i) in pickerNodes" :key="stage" :value="i">节点 {{ i + 1 }}</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">
+          当前：{{ currentStageLabel }}。常规与星启随时可切换，不需要先通关；星启只出现在带星启变体的关卡上。
+        </p>
+        <div class="switches">
+          <button :disabled="busy || !snap.stageId" @click="useDemoStage">使用演示关卡</button>
+        </div>
+        <small class="hint">开始战斗时生效。选定关卡后，敌人的等级、波次与每波编成都由该关卡决定。</small>
+      </div>
+      <div class="setting">
         <label for="enemy-level">敌人等级</label>
         <select
           id="enemy-level"
@@ -1109,7 +1337,7 @@ onUnmounted(() => {
         >
           <option v-for="lv in enemyLevels" :key="lv" :value="lv">{{ lv }}</option>
         </select>
-        <small class="hint">开始战斗时生效。</small>
+        <small class="hint">开始战斗时生效。只在演示关卡中使用；选定关卡后由关卡决定敌人等级。</small>
       </div>
       <div class="setting">
         <span>秘技开关</span>
@@ -1541,7 +1769,8 @@ onUnmounted(() => {
         <span class="pill">
           入场 {{ memberName(snap.entrant) }} · {{ entryMethodLabel(snap.entryMethod) }}
         </span>
-        <span class="pill">敌人等级 {{ snap.enemyLevel }}</span>
+        <span v-if="snap.stageId != null" class="pill">关卡 {{ currentStageLabel }}</span>
+        <span v-else class="pill">敌人等级 {{ snap.enemyLevel }}</span>
       </div>
       <ul class="standby-members">
         <li v-for="m in standbyMembers" :key="m.cid">
@@ -1566,6 +1795,8 @@ onUnmounted(() => {
       <h1>aluminium</h1>
       <div class="stats">
         <span class="pill">第 {{ snap.round }} 轮</span>
+        <span v-if="snap.stageId != null" class="pill">{{ currentStageLabel }}</span>
+        <span v-if="snap.waveCount > 1" class="pill">波次 {{ snap.wave }}/{{ snap.waveCount }}</span>
         <span class="pill">已行动 {{ snap.turnsTaken }}</span>
         <span class="pill">战技点 {{ snap.skillPoints }}/{{ snap.maxSkillPoints }}</span>
         <span v-if="nextActor" class="pill next">下一位 {{ nextActor }}</span>

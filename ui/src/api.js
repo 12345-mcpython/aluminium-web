@@ -29,6 +29,9 @@ export const api = {
   party: (ids, techniques) => post('/party', { ids, techniques }),
   loadouts: (members) => post('/loadouts', members),
   levels: (levels) => post('/levels', { levels }),
+  // The endgame stage for the next battle; null goes back to the demo battle.
+  endgame: () => request('/endgame'),
+  stage: (stageId) => post('/stage', { stageId }),
   technique: (cid) => post('/technique', { cid }),
   exRank: (cid, on) => post('/ex-rank', { cid, on: Boolean(on) }),
   entrant: (cid, method) => post('/entrant', { cid, method }),
