@@ -16,9 +16,10 @@ import com.laosun.aluminium.skill.Skill;
 import com.laosun.core.BattleSession;
 import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AxisView;
+import com.laosun.web.battle.Views.CharacterView;
+import com.laosun.web.battle.Views.CreateCharacterRequest;
 import com.laosun.web.battle.Views.ExRankChoiceView;
 import com.laosun.web.battle.Views.LoadoutRequest;
-import com.laosun.web.battle.Views.LoadoutView;
 import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
@@ -107,14 +108,14 @@ public class BattleRuntime implements DisposableBean {
     /** Whether the settings below have been read from the engine's own demo yet. */
     private boolean configured;
 
-    /** The party the next battle is built with, in slot order; survives a destroyed battle. */
-    private List<BattleSession.Loadout> loadouts = List.of();
+    /** Every created character copy, including copies currently outside the party. */
+    private List<StoredCharacter> characters = List.of();
 
-    /** The skill levels the next battle is built at, by cid and slot. */
-    private Map<Integer, Map<SkillType, Integer>> skillLevels = Map.of();
+    /** The character ids chosen for the next battle, in slot order; each names one saved copy. */
+    private List<Integer> party = List.of();
 
-    /** The ids whose technique is declared for the next battle. */
-    private final Set<Integer> techniquesOn = new LinkedHashSet<>();
+    /** The next character-copy id to hand out, persisted so a deleted id is never reused. */
+    private int nextCharacterId = 1;
 
     /** The party member who actually enters the next battle. */
     private Integer entrant;
@@ -214,16 +215,30 @@ public class BattleRuntime implements DisposableBean {
             if (!opened) {
                 throw new IllegalArgumentException("no battle is open; open one before starting it");
             }
-            if (loadouts.isEmpty()) {
+            if (party.isEmpty()) {
                 throw new IllegalArgumentException("a battle needs at least one party member");
             }
+            List<BattleSession.Loadout> members = partyLoadouts();
+            Set<Integer> techniques = new LinkedHashSet<>();
+            Map<Integer, Map<SkillType, Integer>> levels = new LinkedHashMap<>();
+            for (int id : party) {
+                StoredCharacter member = character(id);
+                if (member.techniqueOn()) {
+                    techniques.add(member.cid());
+                }
+                Map<SkillType, Integer> own = Loadouts.levelsOf(member.skillLevels());
+                if (!own.isEmpty()) {
+                    levels.put(member.cid(), own);
+                }
+            }
+            BattleSession.Entry engineEntry = entrant == null ? null
+                    : new BattleSession.Entry(character(entrant).cid(), entryMethod);
             BattleSession built = new BattleSession();
             try {
                 built.unboundedRelics(unboundedRelics);
                 built.enemyLevel(enemyLevel);
                 built.stage(stageId);
-                built.resetWithLoadouts(loadouts, new LinkedHashSet<>(techniquesOn), skillLevels,
-                        entrant == null ? null : new BattleSession.Entry(entrant, entryMethod));
+                built.resetWithLoadouts(members, techniques, levels, engineEntry);
             } catch (IllegalArgumentException refused) {
                 throw refused;
             } catch (RuntimeException broken) {
@@ -278,11 +293,14 @@ public class BattleRuntime implements DisposableBean {
     // ---------------------------------------------------------------- settings
 
     /**
-     * Names the party the next battle is built with. A member who was already in the party keeps what it wears
-     * and the levels it was built at; a new one starts bare.
+     * Names the party the next battle is built with. The ids name created character copies, not game-data
+     * templates; leaving the party keeps a copy and its equipment in the roster.
      *
-     * @param ids        the party, in slot order
-     * @param techniques the ids whose technique is declared, or null for every member
+     * <p>Two saved copies may share a template and keep independent equipment. One battle party still takes
+     * at most one copy of a template, because the engine addresses techniques and entrances by template id.
+     *
+     * @param ids        the created character ids, in slot order
+     * @param techniques the created character ids whose technique is declared, or null for every member
      * @return the screen afterwards
      */
     public Snapshot party(List<Integer> ids, List<Integer> techniques) {
@@ -295,35 +313,25 @@ public class BattleRuntime implements DisposableBean {
             if (ids.size() > PartyPicker.MAX_MEMBERS) {
                 throw new IllegalArgumentException("a party takes at most " + PartyPicker.MAX_MEMBERS + " members");
             }
-            if (new LinkedHashSet<>(ids).size() != ids.size()) {
-                throw new IllegalArgumentException("a party cannot hold the same character twice");
-            }
-            Map<Integer, BattleSession.Loadout> worn = new LinkedHashMap<>();
-            for (BattleSession.Loadout member : loadouts) {
-                worn.put(member.cid(), member);
-            }
-            Map<Integer, Map<SkillType, Integer>> levels = new LinkedHashMap<>();
-            for (int cid : ids) {
-                Map<SkillType, Integer> own = skillLevels.get(cid);
-                if (own != null) {
-                    levels.put(cid, own);
+            Set<Integer> copies = new LinkedHashSet<>();
+            Set<Integer> templates = new LinkedHashSet<>();
+            for (Integer id : ids) {
+                if (id == null || !copies.add(id)) {
+                    throw new IllegalArgumentException("a party cannot hold the same character copy twice");
+                }
+                StoredCharacter chosen = character(id);
+                if (!templates.add(chosen.cid())) {
+                    throw new IllegalArgumentException("a party cannot hold the same character twice");
                 }
             }
-            List<BattleSession.Loadout> next = new ArrayList<>();
-            for (int cid : ids) {
-                BattleSession.Loadout kept = worn.get(cid);
-                next.add(kept != null ? kept
-                        : new BattleSession.Loadout(cid, BattleSession.pickedLevel(), null, List.of()));
+            List<StoredCharacter> next = new ArrayList<>(characters.size());
+            for (StoredCharacter saved : characters) {
+                boolean on = copies.contains(saved.id())
+                        && (techniques == null || techniques.contains(saved.id()));
+                next.add(withTechniques(saved, copies.contains(saved.id()) ? on : saved.techniqueOn()));
             }
-            loadouts = List.copyOf(next);
-            skillLevels = Map.copyOf(levels);
-            clearEquippedOutside(new LinkedHashSet<>(ids));
-            techniquesOn.clear();
-            for (int cid : ids) {
-                if (techniques == null || techniques.contains(cid)) {
-                    techniquesOn.add(cid);
-                }
-            }
+            characters = List.copyOf(next);
+            party = List.copyOf(ids);
             settleEntry();
             remember();
             return snapshot();
@@ -331,10 +339,11 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
-     * Names the whole party's non-relic loadout fields for the next battle. Relics are not accepted here: the
-     * pieces already equipped through the relic library stay on their members, and new members wear none.
+     * Updates the non-relic configuration of created characters. The characters keep their ids and templates;
+     * leaving a character out leaves it untouched, and neither the roster nor the party order changes. Relics
+     * are not accepted here: they are equipped through the relic library commands on a character copy id.
      *
-     * @param requests the party and what each member wears
+     * @param requests the created characters and their new level, light cone, skills and ranks
      * @return the screen afterwards
      */
     public Snapshot loadouts(List<LoadoutRequest> requests) {
@@ -342,25 +351,92 @@ public class BattleRuntime implements DisposableBean {
             ensureConfigured();
             requireUnlocked();
             if (requests == null || requests.isEmpty()) {
-                throw new IllegalArgumentException("a battle needs at least one party member");
+                throw new IllegalArgumentException("at least one character configuration is required");
             }
-            if (requests.size() > PartyPicker.MAX_MEMBERS) {
-                throw new IllegalArgumentException("a party takes at most " + PartyPicker.MAX_MEMBERS + " members");
-            }
-            Set<Integer> members = new LinkedHashSet<>();
+            List<StoredCharacter> next = new ArrayList<>(characters);
+            Set<Integer> updatedIds = new LinkedHashSet<>();
             for (LoadoutRequest request : requests) {
-                if (!members.add(request.cid())) {
-                    throw new IllegalArgumentException("a party cannot hold the same character twice");
+                if (request == null || !updatedIds.add(request.characterId())) {
+                    throw new IllegalArgumentException("a character configuration was repeated or missing its id");
                 }
+                int index = characterIndex(request.characterId());
+                next.set(index, configured(next.get(index), request));
             }
-            List<BattleSession.Loadout> next = Loadouts.of(requests, relicsByCid(), unboundedRelics);
-            clearEquippedOutside(members);
-            loadouts = List.copyOf(next);
-            skillLevels = Map.copyOf(Loadouts.levelsOf(requests));
-            // The technique switches are a setting, not part of the equipment: a member who was already in the
-            // party keeps theirs, and one who just joined starts with theirs declared.
-            techniquesOn.retainAll(members);
-            techniquesOn.addAll(members);
+            characters = List.copyOf(next);
+            settleEntry();
+            remember();
+            return snapshot();
+        }));
+    }
+
+    // -------------------------------------------------------------- characters
+
+    /**
+     * Reads every created character, whether or not it is in the party. This includes copies that share one
+     * game-data template: each has its own id and its own equipment.
+     *
+     * @return the complete roster in creation order
+     */
+    public List<CharacterView> characters() {
+        return run(() -> {
+            ensureConfigured();
+            return charactersOf();
+        });
+    }
+
+    /**
+     * Creates one more independent copy of a game-data character. The new copy starts at the picked level with
+     * no light cone or relics and does not enter the party by itself. A template may be created repeatedly.
+     *
+     * @param request the game-data template and optional starting level
+     * @return the screen afterwards, including the new character in {@code characters}
+     */
+    public Snapshot createCharacter(CreateCharacterRequest request) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (request == null) {
+                throw new IllegalArgumentException("a character template is required");
+            }
+            PartyPicker.Choice choice = rosterChoice(request.cid());
+            if (nextCharacterId < 1 || nextCharacterId == Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("the character roster cannot allocate another id");
+            }
+            int level = request.level() == null ? BattleSession.pickedLevel() : request.level();
+            if (level < 1) {
+                throw new IllegalArgumentException("a character level must be at least 1");
+            }
+            int id = nextCharacterId++;
+            List<StoredCharacter> next = new ArrayList<>(characters);
+            next.add(new StoredCharacter(id, choice.id(), level, null, Map.of(), false, 0, true));
+            characters = List.copyOf(next);
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Deletes one created character. Its equipped relics return to the library unequipped, and it leaves the
+     * party; other copies of the same template keep their own configuration undisturbed.
+     *
+     * @param id the created character id
+     * @return the screen afterwards
+     */
+    public Snapshot deleteCharacter(int id) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            int index = characterIndex(id);
+            List<StoredCharacter> next = new ArrayList<>(characters);
+            next.remove(index);
+            characters = List.copyOf(next);
+            party = party.stream().filter(member -> member != id).toList();
+            List<RelicLibraryItemView> library = new ArrayList<>(relicLibrary.size());
+            for (RelicLibraryItemView item : relicLibrary) {
+                library.add(Objects.equals(item.equippedBy(), Integer.valueOf(id))
+                        ? RelicLibrary.withEquipped(item, null) : item);
+            }
+            relicLibrary = List.copyOf(library);
             settleEntry();
             remember();
             return snapshot();
@@ -424,9 +500,6 @@ public class BattleRuntime implements DisposableBean {
             }
             Loadouts.checkRelic(request, unboundedRelics);
             RelicLibraryItemView updated = RelicLibrary.view(id, request, previous.equippedBy());
-            if (updated.equippedBy() != null) {
-                replaceEquippedRelic(updated.equippedBy(), updated);
-            }
             List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary);
             next.set(index, updated);
             relicLibrary = List.copyOf(next);
@@ -461,71 +534,48 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
-     * Puts one saved relic on a party member for the next battle. One library piece can be worn by only one
-     * member; equipping another piece in the same slot replaces the old piece and clears its equipped-by fact.
+     * Puts one saved relic on one created character. The target is named by its own id, so two copies of the
+     * same template wear their relics independently. The character need not be in the party. One library piece
+     * can be worn by only one character; equipping another piece in the same slot clears the replaced piece's
+     * equipped-by fact.
      *
-     * @param id  the saved relic
-     * @param cid the party member
+     * @param id          the saved relic
+     * @param characterId the created character that wears it
      * @return the screen afterwards
      */
-    public Snapshot equipRelic(int id, Integer cid) {
+    public Snapshot equipRelic(int id, Integer characterId) {
         return publish(run(() -> {
             ensureConfigured();
             requireUnlocked();
-            if (cid == null) {
+            if (characterId == null) {
                 throw new IllegalArgumentException("a character id is required");
             }
+            character(characterId);
             int index = relicIndex(id);
             RelicLibraryItemView item = relicLibrary.get(index);
-            if (item.equippedBy() != null && !item.equippedBy().equals(cid)) {
+            if (item.equippedBy() != null && !item.equippedBy().equals(characterId)) {
                 throw new IllegalArgumentException("relic " + id + " is already equipped by character "
                         + item.equippedBy());
-            }
-            BattleSession.Loadout target = memberOf(cid);
-            if (target == null) {
-                throw new IllegalArgumentException("not in the party: " + cid);
             }
             Loadouts.checkRelic(RelicLibrary.request(item), unboundedRelics);
 
             List<RelicLibraryItemView> library = new ArrayList<>(relicLibrary);
             for (int i = 0; i < library.size(); i++) {
                 RelicLibraryItemView other = library.get(i);
-                if (other.id() != id && cid.equals(other.equippedBy())
+                if (other.id() != id && characterId.equals(other.equippedBy())
                         && Objects.equals(other.slot(), item.slot())) {
                     library.set(i, RelicLibrary.withEquipped(other, null));
                 }
             }
-            library.set(index, RelicLibrary.withEquipped(item, cid));
-
-            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
-            for (BattleSession.Loadout member : loadouts) {
-                if (member.cid() != cid) {
-                    next.add(member);
-                    continue;
-                }
-                List<BattleSession.RelicSpec> pieces = new ArrayList<>(member.relics());
-                boolean replaced = false;
-                for (int i = 0; i < pieces.size(); i++) {
-                    if (Objects.equals(pieces.get(i).slot(), item.slot())) {
-                        pieces.set(i, Loadouts.relicSpec(RelicLibrary.request(item)));
-                        replaced = true;
-                        break;
-                    }
-                }
-                if (!replaced) {
-                    pieces.add(Loadouts.relicSpec(RelicLibrary.request(item)));
-                }
-                next.add(withRelics(member, pieces));
-            }
+            library.set(index, RelicLibrary.withEquipped(item, characterId));
             relicLibrary = List.copyOf(library);
-            loadouts = List.copyOf(next);
             remember();
             return snapshot();
         }));
     }
 
     /**
-     * Takes a saved relic off the party member wearing it, leaving the piece in the library.
+     * Takes a saved relic off the character wearing it, leaving the piece in the library.
      *
      * @param id the saved relic
      * @return the screen afterwards
@@ -539,37 +589,9 @@ public class BattleRuntime implements DisposableBean {
             if (item.equippedBy() == null) {
                 return snapshot();
             }
-            int cid = item.equippedBy();
-            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
-            boolean found = false;
-            for (BattleSession.Loadout member : loadouts) {
-                if (member.cid() != cid) {
-                    next.add(member);
-                    continue;
-                }
-                List<BattleSession.RelicSpec> pieces = new ArrayList<>();
-                boolean removed = false;
-                for (BattleSession.RelicSpec spec : member.relics()) {
-                    if (!removed && Objects.equals(spec.slot(), item.slot()) && RelicLibrary.matches(item, spec)) {
-                        removed = true;
-                    } else {
-                        pieces.add(spec);
-                    }
-                }
-                if (!removed) {
-                    throw new IllegalArgumentException("relic " + id + " is not in character " + cid
-                            + "'s current loadout");
-                }
-                found = true;
-                next.add(withRelics(member, pieces));
-            }
-            if (!found) {
-                throw new IllegalArgumentException("the relic's wearer is not in the party: " + cid);
-            }
             List<RelicLibraryItemView> library = new ArrayList<>(relicLibrary);
             library.set(index, RelicLibrary.withEquipped(item, null));
             relicLibrary = List.copyOf(library);
-            loadouts = List.copyOf(next);
             remember();
             return snapshot();
         }));
@@ -592,28 +614,30 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
-     * Names the skill levels the next battle is built at. A character left out keeps the levels it already has.
+     * Names the skill levels the next battle is built at for each created character. A character left out
+     * keeps the levels it already has.
      *
-     * @param wire cid to slot to level, or null to leave every level alone
+     * @param wire character id to slot to level, or null to leave every level alone
      * @return the screen afterwards
      */
     public Snapshot levels(Map<Integer, Map<String, Integer>> wire) {
         return publish(run(() -> {
             ensureConfigured();
             requireUnlocked();
-            Map<Integer, Map<SkillType, Integer>> next = new LinkedHashMap<>(skillLevels);
+            List<StoredCharacter> next = new ArrayList<>(characters);
             if (wire != null) {
                 for (Map.Entry<Integer, Map<String, Integer>> entry : wire.entrySet()) {
-                    Map<SkillType, Integer> own = Loadouts.levelsOf(entry.getValue());
-                    if (own.isEmpty()) {
-                        next.remove(entry.getKey());
-                    } else {
-                        next.put(entry.getKey(), own);
-                    }
+                    int index = characterIndex(entry.getKey());
+                    Loadouts.levelsOf(entry.getValue());
+                    StoredCharacter previous = next.get(index);
+                    Map<String, Integer> own = entry.getValue() == null ? Map.of()
+                            : Map.copyOf(entry.getValue());
+                    next.set(index, new StoredCharacter(previous.id(), previous.cid(), previous.level(),
+                            previous.weapon(), own, previous.exRank(), previous.eidolonRank(),
+                            previous.techniqueOn()));
                 }
             }
-            next.keySet().retainAll(new LinkedHashSet<>(partyIds()));
-            skillLevels = Map.copyOf(next);
+            characters = List.copyOf(next);
             remember();
             return snapshot();
         }));
@@ -645,85 +669,69 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
-     * Switches one party member's technique for the NEXT battle.
+     * Switches one created character's technique for the NEXT battle.
      *
-     * @param cid the character id
+     * @param characterId the created character id
      * @return the screen afterwards
      */
-    public Snapshot technique(int cid) {
+    public Snapshot technique(int characterId) {
         return publish(run(() -> {
             ensureConfigured();
             requireUnlocked();
-            if (!partyIds().contains(cid)) {
-                throw new IllegalArgumentException("not in the party: " + cid);
-            }
-            if (!techniquesOn.remove(cid)) {
-                techniquesOn.add(cid);
-            } else if (Integer.valueOf(cid).equals(entrant) && entryMethod == EntryMethod.TECHNIQUE) {
+            StoredCharacter current = character(characterId);
+            boolean on = !current.techniqueOn();
+            if (!on && Integer.valueOf(characterId).equals(entrant) && entryMethod == EntryMethod.TECHNIQUE) {
                 // Turning off the entrant's own technique does not unmake the entrance: the same teammate
                 // can still be the active character who enters with a map basic attack.
                 entryMethod = EntryMethod.MAP_ATTACK;
             }
+            setCharacter(withTechniques(current, on));
             remember();
             return snapshot();
         }));
     }
 
     /**
-     * Equips or removes one party member's 奇缘星魂 for the NEXT battle.
+     * Equips or removes one created character's 奇缘星魂 for the NEXT battle.
      *
-     * @param cid the party character id
-     * @param on  whether the EX rank is equipped
+     * @param characterId the created character id
+     * @param on          whether the EX rank is equipped
      * @return the screen afterwards
      */
-    public Snapshot exRank(int cid, boolean on) {
+    public Snapshot exRank(int characterId, boolean on) {
         return publish(run(() -> {
             ensureConfigured();
             requireUnlocked();
-            if (!partyIds().contains(cid)) {
-                throw new IllegalArgumentException("not in the party: " + cid);
+            StoredCharacter current = character(characterId);
+            if (on && !ExRanks.exists(current.cid())) {
+                throw new IllegalArgumentException("character " + current.cid()
+                        + " has no 奇缘星魂 to equip");
             }
-            if (on && !ExRanks.exists(cid)) {
-                throw new IllegalArgumentException("character " + cid + " has no 奇缘星魂 to equip");
-            }
-            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
-            for (BattleSession.Loadout member : loadouts) {
-                next.add(member.cid() == cid
-                        ? new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), member.relics(),
-                                on, member.eidolonRank())
-                        : member);
-            }
-            loadouts = List.copyOf(next);
+            setCharacter(withConfig(current, current.level(), current.weapon(), current.skillLevels(), on,
+                    current.eidolonRank()));
             remember();
             return snapshot();
         }));
     }
 
     /**
-     * Sets how many ordinary Eidolon ranks (星魂) one party member brings into the NEXT battle.
+     * Sets how many ordinary Eidolon ranks (星魂) one created character brings into the NEXT battle.
      *
      * <p>The rank is independent of the character's 奇缘星魂 and of the other loadout fields. The engine's range is
      * enforced by {@link BattleSession.Loadout}; the setting is locked while a battle is on screen.
      *
-     * @param cid  the party character id
-     * @param rank how many ranks are active, 0-6
+     * @param characterId the created character id
+     * @param rank        how many ranks are active, 0-6
      * @return the screen afterwards
      */
-    public Snapshot eidolon(int cid, int rank) {
+    public Snapshot eidolon(int characterId, int rank) {
         return publish(run(() -> {
             ensureConfigured();
             requireUnlocked();
-            if (!partyIds().contains(cid)) {
-                throw new IllegalArgumentException("not in the party: " + cid);
-            }
-            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
-            for (BattleSession.Loadout member : loadouts) {
-                next.add(member.cid() == cid
-                        ? new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), member.relics(),
-                                member.exRank(), rank)
-                        : member);
-            }
-            loadouts = List.copyOf(next);
+            StoredCharacter current = character(characterId);
+            new BattleSession.Loadout(current.cid(), current.level(), null, List.of(), current.exRank(), rank);
+            setCharacter(withConfig(current, current.level(), current.weapon(), current.skillLevels(),
+                    current.exRank(), rank));
             remember();
             return snapshot();
         }));
@@ -733,11 +741,11 @@ public class BattleRuntime implements DisposableBean {
      * States who enters the next battle and how: with their own released technique, or with a map basic
      * attack. The teammate may differ from the characters whose techniques are switched on.
      *
-     * @param cid    the entering party member
-     * @param method {@code TECHNIQUE} or {@code MAP_ATTACK}
+     * @param characterId the entering created character id
+     * @param method      {@code TECHNIQUE} or {@code MAP_ATTACK}
      * @return the screen afterwards
      */
-    public Snapshot entrant(int cid, String method) {
+    public Snapshot entrant(int characterId, String method) {
         return publish(run(() -> {
             ensureConfigured();
             requireUnlocked();
@@ -747,14 +755,14 @@ public class BattleRuntime implements DisposableBean {
             } catch (RuntimeException invalid) {
                 throw new IllegalArgumentException("the entrance method must be TECHNIQUE or MAP_ATTACK");
             }
-            if (!partyIds().contains(cid)) {
-                throw new IllegalArgumentException("not in the party: " + cid);
+            if (!party.contains(characterId)) {
+                throw new IllegalArgumentException("not in the party: " + characterId);
             }
-            if (parsed == EntryMethod.TECHNIQUE && !techniquesOn.contains(cid)) {
+            if (parsed == EntryMethod.TECHNIQUE && !character(characterId).techniqueOn()) {
                 throw new IllegalArgumentException(
                         "that teammate's technique is switched off; turn it on or enter by MAP_ATTACK");
             }
-            entrant = cid;
+            entrant = characterId;
             entryMethod = parsed;
             remember();
             return snapshot();
@@ -878,13 +886,15 @@ public class BattleRuntime implements DisposableBean {
      * <p>Built on the battle thread like every other engine call, and it never reads or writes the battle: a
      * preview is a question about equipment, not a move in the battle.
      *
-     * @param request who it is and its non-relic equipment; its relics come from the library
+     * @param request which created character and its non-relic equipment; its relics come from the library
      * @return the preview
      */
     public PreviewView preview(LoadoutRequest request) {
         return run(() -> {
             try {
-                return EquipmentPreview.of(request, relicRequestsFor(request.cid()), unboundedRelics);
+                int index = characterIndex(request.characterId());
+                StoredCharacter updated = configured(characters.get(index), request);
+                return EquipmentPreview.of(updated, relicRequestsFor(updated.id()), unboundedRelics);
             } catch (IllegalArgumentException refused) {
                 throw refused;
             } catch (RuntimeException broken) {
@@ -932,17 +942,29 @@ public class BattleRuntime implements DisposableBean {
             return;
         }
         BattleSession demo = new BattleSession();
-        // There are no preset relics any more: even an engine demo that carried pieces would start with none.
-        loadouts = demo.partyLoadouts().stream().map(member -> withRelics(member, List.of())).toList();
-        skillLevels = Map.copyOf(demo.partySkillLevels());
-        techniquesOn.clear();
-        for (int cid : demo.partyIds()) {
-            if (demo.techniqueOn(cid)) {
-                techniquesOn.add(cid);
+        // Seed one independent character copy per demo slot. There are no preset relics: even an engine demo
+        // that carried pieces would start with none.
+        List<StoredCharacter> seeded = new ArrayList<>();
+        List<Integer> seededParty = new ArrayList<>();
+        Map<Integer, Integer> copyByTemplate = new LinkedHashMap<>();
+        int copyId = 1;
+        for (BattleSession.Loadout member : demo.partyLoadouts()) {
+            Map<String, Integer> levels = new LinkedHashMap<>();
+            Map<SkillType, Integer> own = demo.partySkillLevels().get(member.cid());
+            if (own != null) {
+                own.forEach((slot, level) -> levels.put(slot.name(), level));
             }
+            int id = copyId++;
+            seeded.add(new StoredCharacter(id, member.cid(), member.level(), wireWeapon(member.weapon()),
+                    Map.copyOf(levels), member.exRank(), member.eidolonRank(), demo.techniqueOn(member.cid())));
+            seededParty.add(id);
+            copyByTemplate.put(member.cid(), id);
         }
+        characters = List.copyOf(seeded);
+        party = List.copyOf(seededParty);
+        nextCharacterId = copyId;
         BattleSession.Entry demoEntry = demo.entry();
-        entrant = demoEntry == null ? null : demoEntry.cid();
+        entrant = demoEntry == null ? null : copyByTemplate.get(demoEntry.cid());
         entryMethod = demoEntry == null ? EntryMethod.TECHNIQUE : demoEntry.method();
         enemyLevel = demo.enemyLevel();
         stageId = demo.stageId();
@@ -962,99 +984,111 @@ public class BattleRuntime implements DisposableBean {
         throw new IllegalArgumentException("no such saved relic: " + id);
     }
 
-    /** The next-battle loadout of a party member, or null when the character is not in the party. */
-    private BattleSession.Loadout memberOf(int cid) {
-        for (BattleSession.Loadout member : loadouts) {
-            if (member.cid() == cid) {
-                return member;
-            }
-        }
-        return null;
+    /** The saved copy with this character id, or an English refusal naming it. */
+    private StoredCharacter character(int id) {
+        return characters.get(characterIndex(id));
     }
 
-    /** Replaces a member's relics while keeping every other part of that member's loadout. */
-    private static BattleSession.Loadout withRelics(BattleSession.Loadout member,
-                                                     List<BattleSession.RelicSpec> relics) {
-        return new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), List.copyOf(relics),
-                member.exRank(), member.eidolonRank());
+    private int characterIndex(int id) {
+        for (int i = 0; i < characters.size(); i++) {
+            if (characters.get(i).id() == id) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("no such character: " + id);
     }
 
-    /** Writes an edited library piece through to the member currently wearing it. */
-    private void replaceEquippedRelic(int cid, RelicLibraryItemView updated) {
-        List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
-        boolean foundMember = false;
-        for (BattleSession.Loadout member : loadouts) {
-            if (member.cid() != cid) {
-                next.add(member);
-                continue;
+    /** The current party copy built from one template; party templates are unique while copies are not. */
+    private int characterIdForTemplate(int cid) {
+        for (int id : party) {
+            if (character(id).cid() == cid) {
+                return id;
             }
-            foundMember = true;
-            List<BattleSession.RelicSpec> pieces = new ArrayList<>(member.relics());
-            boolean replaced = false;
-            for (int i = 0; i < pieces.size(); i++) {
-                if (Objects.equals(pieces.get(i).slot(), updated.slot())) {
-                    pieces.set(i, Loadouts.relicSpec(RelicLibrary.request(updated)));
-                    replaced = true;
-                    break;
-                }
-            }
-            if (!replaced) {
-                throw new IllegalArgumentException("relic " + updated.id() + " is not on character " + cid
-                        + "'s current loadout");
-            }
-            next.add(withRelics(member, pieces));
         }
-        if (!foundMember) {
-            throw new IllegalArgumentException("the relic's wearer is not in the party: " + cid);
-        }
-        loadouts = List.copyOf(next);
+        throw new IllegalArgumentException("no party character uses template " + cid);
     }
 
-    /** The relics the library has equipped on one character, in library id order. */
-    private List<RelicRequest> relicRequestsFor(int cid) {
+    private PartyPicker.Choice rosterChoice(int cid) {
+        for (PartyPicker.Choice choice : PartyPicker.roster()) {
+            if (choice.id() == cid) {
+                return choice;
+            }
+        }
+        throw new IllegalArgumentException("no such character template: " + cid);
+    }
+
+    /** Applies a full non-relic configuration request to one existing copy, validating before changing anything. */
+    private static StoredCharacter configured(StoredCharacter current, LoadoutRequest request) {
+        int level = request.level() == null ? BattleSession.pickedLevel() : request.level();
+        if (level < 1) {
+            throw new IllegalArgumentException("a character level must be at least 1");
+        }
+        Loadouts.levelsOf(request.skillLevels());
+        boolean exRank = Boolean.TRUE.equals(request.exRank());
+        if (exRank && !ExRanks.exists(current.cid())) {
+            throw new IllegalArgumentException("character " + current.cid() + " has no 奇缘星魂 to equip");
+        }
+        int eidolonRank = request.eidolonRank() == null ? 0 : request.eidolonRank();
+        new BattleSession.Loadout(current.cid(), level, null, List.of(), exRank, eidolonRank);
+        Map<String, Integer> levels = request.skillLevels() == null ? Map.of()
+                : Map.copyOf(request.skillLevels());
+        return new StoredCharacter(current.id(), current.cid(), level, request.weapon(), levels, exRank,
+                eidolonRank, current.techniqueOn());
+    }
+
+    private static StoredCharacter withConfig(StoredCharacter current, int level, WeaponRequest weapon,
+                                              Map<String, Integer> levels, boolean exRank, int eidolonRank) {
+        return new StoredCharacter(current.id(), current.cid(), level, weapon, levels, exRank, eidolonRank,
+                current.techniqueOn());
+    }
+
+    private static StoredCharacter withTechniques(StoredCharacter current, boolean on) {
+        return new StoredCharacter(current.id(), current.cid(), current.level(), current.weapon(),
+                current.skillLevels(), current.exRank(), current.eidolonRank(), on);
+    }
+
+    /** Replaces one copy in the roster by id, preserving its position and every field not in the new record. */
+    private void setCharacter(StoredCharacter updated) {
+        List<StoredCharacter> next = new ArrayList<>(characters);
+        next.set(characterIndex(updated.id()), updated);
+        characters = List.copyOf(next);
+    }
+
+    /** The current party as core loadouts, each built from its own copy and the relics on that exact copy. */
+    private List<BattleSession.Loadout> partyLoadouts() {
+        List<BattleSession.Loadout> members = new ArrayList<>(party.size());
+        for (int id : party) {
+            StoredCharacter copy = character(id);
+            members.add(Loadouts.of(copy, relicRequestsFor(copy.id()), unboundedRelics));
+        }
+        return List.copyOf(members);
+    }
+
+    private static WeaponRequest wireWeapon(BattleSession.WeaponSpec weapon) {
+        return weapon == null ? null : new WeaponRequest(weapon.wid(), weapon.level(), weapon.promoted(),
+                weapon.rank());
+    }
+
+    /** The relics the library has equipped on one character copy, in library id order. */
+    private List<RelicRequest> relicRequestsFor(int characterId) {
         List<RelicRequest> out = new ArrayList<>();
         for (RelicLibraryItemView item : relicLibrary) {
-            if (Objects.equals(item.equippedBy(), Integer.valueOf(cid))) {
+            if (Objects.equals(item.equippedBy(), Integer.valueOf(characterId))) {
                 out.add(RelicLibrary.request(item));
             }
         }
         return out;
     }
 
-    /** The library index used to rebuild a whole-party loadout without accepting relic presets from the caller. */
-    private Map<Integer, List<RelicRequest>> relicsByCid() {
-        Map<Integer, List<RelicRequest>> byCid = new LinkedHashMap<>();
-        for (RelicLibraryItemView item : relicLibrary) {
-            if (item.equippedBy() != null) {
-                byCid.computeIfAbsent(item.equippedBy(), ignored -> new ArrayList<>())
-                        .add(RelicLibrary.request(item));
-            }
-        }
-        return byCid;
-    }
-
-    /** The ids of the saved relics currently equipped on a party member, for the loadout view. */
-    private List<Integer> relicIdsFor(int cid) {
+    /** The ids of the saved relics currently equipped on one character copy, for the character view. */
+    private List<Integer> relicIdsFor(int characterId) {
         List<Integer> out = new ArrayList<>();
         for (RelicLibraryItemView item : relicLibrary) {
-            if (Objects.equals(item.equippedBy(), Integer.valueOf(cid))) {
+            if (Objects.equals(item.equippedBy(), Integer.valueOf(characterId))) {
                 out.add(item.id());
             }
         }
         return out;
-    }
-
-    /** A piece whose member left the party is kept in the library but no longer marked equipped. */
-    private void clearEquippedOutside(Set<Integer> members) {
-        List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary.size());
-        for (RelicLibraryItemView item : relicLibrary) {
-            if (item.equippedBy() != null && !members.contains(item.equippedBy())) {
-                next.add(RelicLibrary.withEquipped(item, null));
-            } else {
-                next.add(item);
-            }
-        }
-        relicLibrary = List.copyOf(next);
     }
 
     /**
@@ -1074,22 +1108,48 @@ public class BattleRuntime implements DisposableBean {
             if (saved.version() != PersistedBattleState.CURRENT_VERSION) {
                 throw new IllegalArgumentException("unsupported saved settings version: " + saved.version());
             }
-            List<LoadoutRequest> requests = saved.loadouts();
-            if (requests == null || requests.isEmpty() || requests.size() > PartyPicker.MAX_MEMBERS) {
+            List<StoredCharacter> savedCharacters = saved.characters();
+            if (savedCharacters == null) {
+                throw new IllegalArgumentException("the saved character roster is missing");
+            }
+            Set<Integer> savedIds = new LinkedHashSet<>();
+            int maxCharacterId = 0;
+            for (StoredCharacter copy : savedCharacters) {
+                if (copy == null || copy.id() <= 0 || !savedIds.add(copy.id())) {
+                    throw new IllegalArgumentException("the saved character roster has an invalid copy or id");
+                }
+                rosterChoice(copy.cid());
+                if (copy.level() < 1) {
+                    throw new IllegalArgumentException("a saved character has an invalid level");
+                }
+                if (copy.skillLevels() == null) {
+                    throw new IllegalArgumentException("the saved character skill levels are missing");
+                }
+                Loadouts.levelsOf(copy.skillLevels());
+                if (copy.exRank() && !ExRanks.exists(copy.cid())) {
+                    throw new IllegalArgumentException("a saved character equips a missing EX rank");
+                }
+                new BattleSession.Loadout(copy.cid(), copy.level(), null, List.of(), copy.exRank(),
+                        copy.eidolonRank());
+                maxCharacterId = Math.max(maxCharacterId, copy.id());
+            }
+            if (saved.nextCharacterId() <= maxCharacterId) {
+                throw new IllegalArgumentException("the saved character id counter is invalid");
+            }
+            if (saved.partyIds() == null || saved.partyIds().size() > PartyPicker.MAX_MEMBERS) {
                 throw new IllegalArgumentException("the saved party size is invalid");
             }
-            Set<Integer> ids = new LinkedHashSet<>();
-            for (LoadoutRequest request : requests) {
-                if (request == null || !ids.add(request.cid())) {
-                    throw new IllegalArgumentException("the saved party has an empty or duplicate member");
+            Set<Integer> partyIds = new LinkedHashSet<>();
+            Set<Integer> partyTemplates = new LinkedHashSet<>();
+            for (Integer id : saved.partyIds()) {
+                if (id == null || !partyIds.add(id) || !savedIds.contains(id)) {
+                    throw new IllegalArgumentException("the saved party has an empty, duplicate, or unknown member");
                 }
-            }
-            if (saved.techniques() == null) {
-                throw new IllegalArgumentException("the saved technique switches are missing");
-            }
-            Set<Integer> savedTechniques = new LinkedHashSet<>(saved.techniques());
-            if (!ids.containsAll(savedTechniques)) {
-                throw new IllegalArgumentException("a saved technique belongs to a non-member");
+                StoredCharacter copy = savedCharacters.stream()
+                        .filter(candidate -> candidate.id() == id).findFirst().orElseThrow();
+                if (!partyTemplates.add(copy.cid())) {
+                    throw new IllegalArgumentException("the saved party holds two copies of one template");
+                }
             }
             if (!BattleSession.enemyLevels().contains(saved.enemyLevel())) {
                 throw new IllegalArgumentException("the saved enemy level is not offered by the engine");
@@ -1101,16 +1161,13 @@ public class BattleRuntime implements DisposableBean {
                 throw new IllegalArgumentException("the saved entrance method is missing");
             }
             EntryMethod savedMethod = EntryMethod.valueOf(saved.entryMethod());
-            if (saved.entrant() != null && !ids.contains(saved.entrant())) {
+            if (saved.entrant() != null && !partyIds.contains(saved.entrant())) {
                 throw new IllegalArgumentException("the saved entrant is not a party member");
             }
-            Map<Integer, Map<SkillType, Integer>> savedLevels = new LinkedHashMap<>(Loadouts.levelsOf(requests));
-            savedLevels.keySet().retainAll(ids);
             if (saved.relicLibrary() == null) {
                 throw new IllegalArgumentException("the saved relic library is missing");
             }
             List<RelicLibraryItemView> savedLibrary = new ArrayList<>();
-            Map<Integer, List<RelicRequest>> relicsByCid = new LinkedHashMap<>();
             Set<Integer> relicIds = new LinkedHashSet<>();
             Set<String> wornSlots = new LinkedHashSet<>();
             int maxId = 0;
@@ -1122,15 +1179,13 @@ public class BattleRuntime implements DisposableBean {
                 // remain readable even if the switch is currently off.
                 Loadouts.checkRelic(RelicLibrary.request(item), true);
                 if (item.equippedBy() != null) {
-                    if (!ids.contains(item.equippedBy())) {
+                    if (!savedIds.contains(item.equippedBy())) {
                         throw new IllegalArgumentException("a saved relic is equipped by a character outside "
-                                + "the saved party");
+                                + "the saved roster");
                     }
                     if (!wornSlots.add(item.equippedBy() + "|" + item.slot())) {
                         throw new IllegalArgumentException("two saved relics claim the same worn slot");
                     }
-                    relicsByCid.computeIfAbsent(item.equippedBy(), ignored -> new ArrayList<>())
-                            .add(RelicLibrary.request(item));
                 }
                 maxId = Math.max(maxId, item.id());
                 savedLibrary.add(item);
@@ -1138,20 +1193,21 @@ public class BattleRuntime implements DisposableBean {
             if (saved.nextRelicId() <= maxId) {
                 throw new IllegalArgumentException("the saved relic id counter is invalid");
             }
-            List<BattleSession.Loadout> savedLoadouts = List.copyOf(
-                    Loadouts.of(requests, relicsByCid, saved.unboundedRelics()));
-            nextRelicId = saved.nextRelicId();
 
-            loadouts = savedLoadouts;
-            skillLevels = Map.copyOf(savedLevels);
+            characters = List.copyOf(savedCharacters);
+            party = List.copyOf(saved.partyIds());
+            unboundedRelics = saved.unboundedRelics();
             relicLibrary = List.copyOf(savedLibrary);
-            techniquesOn.clear();
-            techniquesOn.addAll(savedTechniques);
+            // Build every saved copy once now, so an invalid light cone or relic link is refused as a whole.
+            for (StoredCharacter copy : savedCharacters) {
+                Loadouts.of(copy, relicRequestsFor(copy.id()), unboundedRelics);
+            }
+            nextRelicId = saved.nextRelicId();
+            nextCharacterId = saved.nextCharacterId();
             entrant = saved.entrant();
             entryMethod = savedMethod;
             enemyLevel = saved.enemyLevel();
             stageId = saved.stageId();
-            unboundedRelics = saved.unboundedRelics();
             settleEntry();
             return true;
         } catch (Exception broken) {
@@ -1169,22 +1225,9 @@ public class BattleRuntime implements DisposableBean {
 
     /** The current configuration in the wire shape the file keeps. */
     private PersistedBattleState persistedState() {
-        List<LoadoutRequest> requests = new ArrayList<>();
-        for (BattleSession.Loadout member : loadouts) {
-            Map<String, Integer> levels = new LinkedHashMap<>();
-            Map<SkillType, Integer> own = skillLevels.get(member.cid());
-            if (own != null) {
-                own.forEach((slot, level) -> levels.put(slot.name(), level));
-            }
-            BattleSession.WeaponSpec weapon = member.weapon();
-            WeaponRequest weaponRequest = weapon == null ? null
-                    : new WeaponRequest(weapon.wid(), weapon.level(), weapon.promoted(), weapon.rank());
-            requests.add(new LoadoutRequest(member.cid(), member.level(), weaponRequest, levels,
-                    member.exRank(), member.eidolonRank()));
-        }
-        return new PersistedBattleState(PersistedBattleState.CURRENT_VERSION, requests,
-                List.copyOf(techniquesOn), entrant, entryMethod.name(), enemyLevel, stageId, unboundedRelics,
-                List.copyOf(relicLibrary), nextRelicId);
+        return new PersistedBattleState(PersistedBattleState.CURRENT_VERSION, List.copyOf(characters),
+                List.copyOf(party), entrant, entryMethod.name(), enemyLevel, stageId, unboundedRelics,
+                List.copyOf(relicLibrary), nextRelicId, nextCharacterId);
     }
 
     /**
@@ -1193,20 +1236,20 @@ public class BattleRuntime implements DisposableBean {
      * the first party member entering by map basic attack.
      */
     private void settleEntry() {
-        List<Integer> ids = partyIds();
+        List<Integer> ids = party;
         if (ids.isEmpty()) {
             entrant = null;
             return;
         }
         boolean stillApplies = entrant != null && ids.contains(entrant)
-                && (entryMethod != EntryMethod.TECHNIQUE || techniquesOn.contains(entrant));
+                && (entryMethod != EntryMethod.TECHNIQUE || character(entrant).techniqueOn());
         if (stillApplies) {
             return;
         }
         boolean sameEntrant = entrant != null && ids.contains(entrant);
-        for (int cid : ids) {
-            if (techniquesOn.contains(cid) && !sameEntrant) {
-                entrant = cid;
+        for (int id : ids) {
+            if (character(id).techniqueOn() && !sameEntrant) {
+                entrant = id;
                 entryMethod = EntryMethod.TECHNIQUE;
                 return;
             }
@@ -1216,7 +1259,7 @@ public class BattleRuntime implements DisposableBean {
             return;
         }
         entrant = ids.get(0);
-        entryMethod = techniquesOn.contains(entrant) ? EntryMethod.TECHNIQUE : EntryMethod.MAP_ATTACK;
+        entryMethod = character(entrant).techniqueOn() ? EntryMethod.TECHNIQUE : EntryMethod.MAP_ATTACK;
     }
 
     /** The battle on screen, which has to exist and still be going for a command to mean anything. */
@@ -1268,7 +1311,7 @@ public class BattleRuntime implements DisposableBean {
     }
 
     private List<Integer> partyIds() {
-        return loadouts.stream().map(BattleSession.Loadout::cid).toList();
+        return party;
     }
 
     /** Every unit a command may name, by the id the wire uses. */
@@ -1359,7 +1402,7 @@ public class BattleRuntime implements DisposableBean {
 
         String phase = s.isOver() ? Phase.OVER.name() : Phase.RUNNING.name();
         BattleSession.Entry runningEntry = s.entry();
-        Integer shownEntrant = runningEntry == null ? entrant : runningEntry.cid();
+        Integer shownEntrant = runningEntry == null ? entrant : characterIdForTemplate(runningEntry.cid());
         String shownEntryMethod = (runningEntry == null ? entryMethod : runningEntry.method()).name();
         return new Snapshot(
                 s.status().name(), s.isOver(), s.hasStarted(),
@@ -1371,6 +1414,7 @@ public class BattleRuntime implements DisposableBean {
                 partyIds(), PartyPicker.MAX_MEMBERS,
                 techniques(), shownEntrant, shownEntryMethod,
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
+                charactersOf(),
                 exRanks(),
                 phase, true,
                 stageId, s.wave(), s.waveCount(), s.roundLimit(), s.roundsLeft(),
@@ -1390,6 +1434,7 @@ public class BattleRuntime implements DisposableBean {
                 partyIds(), PartyPicker.MAX_MEMBERS,
                 techniques(), entrant, entryMethod.name(),
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
+                charactersOf(),
                 exRanks(),
                 phase, false,
                 stageId, 0, 0, null, null, false, false, List.copyOf(relicLibrary));
@@ -1397,50 +1442,68 @@ public class BattleRuntime implements DisposableBean {
 
     /** One technique switch per party member, named the way the camps draw it. */
     private List<TechniqueView> techniques() {
-        Map<Integer, String> names = new LinkedHashMap<>();
-        for (PartyPicker.Choice choice : PartyPicker.roster()) {
-            names.put(choice.id(), choice.name());
-        }
         List<TechniqueView> out = new ArrayList<>();
-        for (int cid : partyIds()) {
-            out.add(new TechniqueView(cid, names.getOrDefault(cid, "#" + cid), Names.of(cid),
-                    techniquesOn.contains(cid)));
+        for (int id : party) {
+            StoredCharacter copy = character(id);
+            out.add(new TechniqueView(id, copy.cid(), englishName(copy.cid()), Names.of(copy.cid()),
+                    copy.techniqueOn()));
         }
         return out;
     }
 
-    /** What the party wears, for the equipment screen. */
-    private List<LoadoutView> loadoutsOf() {
-        List<LoadoutView> out = new ArrayList<>();
-        for (BattleSession.Loadout member : loadouts) {
-            BattleSession.WeaponSpec weapon = member.weapon();
-            Map<SkillType, Integer> levels = skillLevels.get(member.cid());
-            Map<String, Integer> wireLevels = new LinkedHashMap<>();
-            if (levels != null) {
-                levels.forEach((slot, level) -> wireLevels.put(slot.name(), level));
-            }
-            out.add(new LoadoutView(member.cid(), member.level(),
-                    weapon == null ? null : weapon.wid(),
-                    weapon == null ? null : weapon.level(),
-                    weapon != null && weapon.promoted(),
-                    weapon == null ? null : weapon.rank(),
-                    relicIdsFor(member.cid()), wireLevels, member.exRank(), member.eidolonRank()));
+    /** Every created character copy, whether or not it is in the party. */
+    private List<CharacterView> charactersOf() {
+        List<CharacterView> out = new ArrayList<>(characters.size());
+        for (StoredCharacter copy : characters) {
+            out.add(characterView(copy));
         }
         return out;
+    }
+
+    /** What the current party wears, in party order, using each copy's own id. */
+    private List<CharacterView> loadoutsOf() {
+        List<CharacterView> out = new ArrayList<>(party.size());
+        for (int id : party) {
+            out.add(characterView(character(id)));
+        }
+        return out;
+    }
+
+    private CharacterView characterView(StoredCharacter copy) {
+        WeaponRequest weapon = copy.weapon();
+        String name;
+        try {
+            name = rosterChoice(copy.cid()).name();
+        } catch (IllegalArgumentException unknown) {
+            name = "#" + copy.cid();
+        }
+        return new CharacterView(copy.id(), copy.cid(), copy.level(),
+                weapon == null ? null : weapon.id(),
+                weapon == null ? null : weapon.level(),
+                weapon != null && weapon.promoted(),
+                weapon == null ? null : weapon.rank(),
+                relicIdsFor(copy.id()), copy.skillLevels(), copy.exRank(), copy.eidolonRank(),
+                name, Names.of(copy.cid()), party.contains(copy.id()), copy.techniqueOn());
+    }
+
+    private String englishName(int cid) {
+        for (PartyPicker.Choice choice : PartyPicker.roster()) {
+            if (choice.id() == cid) {
+                return choice.name();
+            }
+        }
+        return "#" + cid;
     }
 
     /** The EX ranks the current party can equip, with their current switch. */
     private List<ExRankChoiceView> exRanks() {
-        Map<Integer, String> names = new LinkedHashMap<>();
-        for (PartyPicker.Choice choice : PartyPicker.roster()) {
-            names.put(choice.id(), choice.name());
-        }
         List<ExRankChoiceView> out = new ArrayList<>();
-        for (BattleSession.Loadout member : loadouts) {
-            ExRanks.ExRank rank = ExRanks.of(member.cid());
+        for (int id : party) {
+            StoredCharacter copy = character(id);
+            ExRanks.ExRank rank = ExRanks.of(copy.cid());
             if (rank != null) {
-                out.add(new ExRankChoiceView(member.cid(), names.getOrDefault(member.cid(), "#" + member.cid()),
-                        Names.of(member.cid()), rank.name().chinese(), rank.desc().chinese(), member.exRank()));
+                out.add(new ExRankChoiceView(id, copy.cid(), englishName(copy.cid()), Names.of(copy.cid()),
+                        rank.name().chinese(), rank.desc().chinese(), copy.exRank()));
             }
         }
         return out;

@@ -15,7 +15,6 @@ import com.laosun.core.BattleSession;
 import com.laosun.web.battle.Views.AffixView;
 import com.laosun.web.battle.Views.EffectPreview;
 import com.laosun.web.battle.Views.GrantView;
-import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicPreview;
 import com.laosun.web.battle.Views.RelicRequest;
@@ -40,13 +39,13 @@ final class EquipmentPreview {
     /**
      * Builds one member and reads what it came to.
      *
-     * @param request   who it is and its non-relic equipment
-     * @param relicRequests the relics currently equipped on this character from the library
+     * @param character the created character copy whose fields are built
+     * @param relicRequests the relics currently equipped on this exact copy from the library
      * @param unbounded whether relics may break the game's own limits
      * @return the preview
      */
-    static PreviewView of(LoadoutRequest request, List<RelicRequest> relicRequests, boolean unbounded) {
-        BattleSession.Loadout member = Loadouts.of(request, relicRequests, unbounded);
+    static PreviewView of(StoredCharacter character, List<RelicRequest> relicRequests, boolean unbounded) {
+        BattleSession.Loadout member = Loadouts.of(character, relicRequests, unbounded);
         Character hero = BattleSession.characterOf(member, unbounded);
 
         List<RelicPreview> relics = new ArrayList<>();

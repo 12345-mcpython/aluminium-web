@@ -95,7 +95,7 @@ public final class Views {
      * @param name its name, as the camps draw it
      * @param on   whether its technique is declared for the next battle
      */
-    public record TechniqueView(int cid, String name, String nameCn, boolean on) {
+    public record TechniqueView(int characterId, int cid, String name, String nameCn, boolean on) {
     }
 
     /**
@@ -270,15 +270,19 @@ public final class Views {
                                       List<SubView> subs, Integer equippedBy) {
     }
 
-    /** What one party member wears, as it comes back on a snapshot. */
-    public record LoadoutView(int cid, int level, Integer weaponId, Integer weaponLevel, boolean weaponPromoted,
-                              Integer weaponRank, List<Integer> relicIds, Map<String, Integer> skillLevels,
-                              boolean exRank, int eidolonRank) {
+    /**
+     * One created character, whether or not it is currently in the party. The id names this saved copy; the cid
+     * names only the game-data template, which several independent copies may share.
+     */
+    public record CharacterView(int id, int cid, int level, Integer weaponId, Integer weaponLevel,
+                                boolean weaponPromoted, Integer weaponRank, List<Integer> relicIds,
+                                Map<String, Integer> skillLevels, boolean exRank, int eidolonRank,
+                                String name, String nameCn, boolean inParty, boolean techniqueOn) {
     }
 
     /** One party member's equippable 奇缘星魂, for the settings screen. */
-    public record ExRankChoiceView(int cid, String name, String nameCn, String rankName, String rankDesc,
-                                   boolean on) {
+    public record ExRankChoiceView(int characterId, int cid, String name, String nameCn, String rankName,
+                                   String rankDesc, boolean on) {
     }
 
     /**
@@ -315,7 +319,8 @@ public final class Views {
                            List<Integer> partyIds, int maxMembers,
                            List<TechniqueView> techniques, Integer entrant, String entryMethod,
                            int enemyLevel, List<Integer> enemyLevels,
-                           List<LoadoutView> loadouts, boolean unboundedRelics,
+                           List<CharacterView> loadouts, boolean unboundedRelics,
+                           List<CharacterView> characters,
                            List<ExRankChoiceView> exRanks,
                            String phase, boolean locked,
                            Integer stageId, int wave, int waveCount,
@@ -372,19 +377,19 @@ public final class Views {
     public record MemberRequest(int member) {
     }
 
-    public record TechniqueRequest(int cid) {
+    public record TechniqueRequest(int characterId) {
     }
 
     /** Switches one party member's 奇缘星魂 for the next battle. */
-    public record ExRankRequest(int cid, boolean on) {
+    public record ExRankRequest(int characterId, boolean on) {
     }
 
     /** Sets one party member's ordinary Eidolon rank (0-6) for the next battle. */
-    public record EidolonRequest(int cid, int rank) {
+    public record EidolonRequest(int characterId, int rank) {
     }
 
     /** Chooses the teammate who actually enters and whether by technique or map basic attack. */
-    public record EntryRequest(Integer cid, String method) {
+    public record EntryRequest(Integer characterId, String method) {
     }
 
     /**
@@ -399,7 +404,7 @@ public final class Views {
     /**
      * The skill levels the NEXT battle is built at.
      *
-     * @param levels cid to slot to level; a cid left out keeps the levels it already has
+     * @param levels character id to slot to level; a character left out keeps the levels it already has
      */
     public record LevelsRequest(Map<Integer, Map<String, Integer>> levels) {
     }
@@ -417,17 +422,27 @@ public final class Views {
     }
 
     /**
-     * One party member and its non-relic loadout fields, as a request; a null level means the picked level.
+     * One created character and its non-relic fields, as a request; a null level means the picked level.
      * Relics are not accepted here: they exist only in the relic library and are equipped through its commands.
      *
+     * @param characterId the created character to update
      * @param eidolonRank how many ordinary Eidolon ranks are active, 0-6; null means none
      */
-    public record LoadoutRequest(int cid, Integer level, WeaponRequest weapon,
+    public record LoadoutRequest(int characterId, Integer level, WeaponRequest weapon,
                                   Map<String, Integer> skillLevels, Boolean exRank, Integer eidolonRank) {
     }
 
-    /** Equips a saved relic on a party member for the next battle. */
-    public record EquipRelicRequest(Integer cid) {
+    /** Equips a saved relic on one created character for the next battle. */
+    public record EquipRelicRequest(Integer characterId) {
+    }
+
+    /**
+     * Creates one independent copy of a game-data character. A null level uses the engine's picked level.
+     *
+     * @param cid   the game-data character template
+     * @param level the new copy's level, or null for the picked level
+     */
+    public record CreateCharacterRequest(int cid, Integer level) {
     }
 
     /**

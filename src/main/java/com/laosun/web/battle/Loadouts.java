@@ -1,16 +1,14 @@
 package com.laosun.web.battle;
 
-import com.laosun.aluminium.enums.SkillType;
 import com.laosun.aluminium.enums.RelicType;
+import com.laosun.aluminium.enums.SkillType;
 import com.laosun.core.BattleSession;
-import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.SubRequest;
 import com.laosun.web.battle.Views.WeaponRequest;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,21 +31,10 @@ final class Loadouts {
     }
 
     /**
-     * Converts the party's non-relic loadout fields, taking the relics already equipped on each character from
-     * the library index. A loadout request itself can no longer carry relic presets.
+     * Converts one created character and the relics equipped on that exact copy into the session's own shape.
      */
-    static List<BattleSession.Loadout> of(List<LoadoutRequest> requests,
-                                          Map<Integer, List<RelicRequest>> relicsByCid, boolean unbounded) {
-        List<BattleSession.Loadout> members = new ArrayList<>();
-        for (LoadoutRequest request : requests) {
-            members.add(of(request, relicsByCid.getOrDefault(request.cid(), List.of()), unbounded));
-        }
-        return members;
-    }
-
-    static BattleSession.Loadout of(LoadoutRequest request, List<RelicRequest> relics, boolean unbounded) {
-        int level = request.level() == null ? BattleSession.pickedLevel() : request.level();
-        WeaponRequest weapon = request.weapon();
+    static BattleSession.Loadout of(StoredCharacter character, List<RelicRequest> relics, boolean unbounded) {
+        WeaponRequest weapon = character.weapon();
         BattleSession.WeaponSpec spec = weapon == null ? null
                 : new BattleSession.WeaponSpec(weapon.id(), weapon.level(), weapon.promoted(), weapon.rank());
         List<BattleSession.RelicSpec> pieces = new ArrayList<>();
@@ -55,9 +42,8 @@ final class Loadouts {
             checkSubs(relic, unbounded);
             pieces.add(relicSpec(relic));
         }
-        int eidolonRank = request.eidolonRank() == null ? 0 : request.eidolonRank();
-        return new BattleSession.Loadout(request.cid(), level, spec, pieces,
-                Boolean.TRUE.equals(request.exRank()), eidolonRank);
+        return new BattleSession.Loadout(character.cid(), character.level(), spec, pieces,
+                character.exRank(), character.eidolonRank());
     }
 
     /** One wire relic in the session's own shape, without yet building it in the engine. */
@@ -120,18 +106,6 @@ final class Loadouts {
             throw new IllegalArgumentException("a relic can be promoted at most " + MAX_PROMOTE
                     + " times across its sub attributes, not " + promotions);
         }
-    }
-
-    /** The skill levels every request states, by cid; a member who states none is left out. */
-    static Map<Integer, Map<SkillType, Integer>> levelsOf(List<LoadoutRequest> requests) {
-        Map<Integer, Map<SkillType, Integer>> levels = new LinkedHashMap<>();
-        for (LoadoutRequest request : requests) {
-            Map<SkillType, Integer> own = levelsOf(request.skillLevels());
-            if (!own.isEmpty()) {
-                levels.put(request.cid(), own);
-            }
-        }
-        return levels;
     }
 
     /** The wire's slot names, in the engine's own enum. */

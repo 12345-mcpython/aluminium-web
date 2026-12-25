@@ -2,6 +2,8 @@ package com.laosun.web.battle;
 
 import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AdvanceRequest;
+import com.laosun.web.battle.Views.CharacterView;
+import com.laosun.web.battle.Views.CreateCharacterRequest;
 import com.laosun.web.battle.Views.EntryRequest;
 import com.laosun.web.battle.Views.EndgameView;
 import com.laosun.web.battle.Views.EquipRelicRequest;
@@ -172,12 +174,12 @@ public class BattleController {
 
     @PostMapping("/technique")
     public Snapshot technique(@RequestBody TechniqueRequest body) {
-        return runtime.technique(body.cid());
+        return runtime.technique(body.characterId());
     }
 
     @PostMapping("/ex-rank")
     public Snapshot exRank(@RequestBody ExRankRequest body) {
-        return runtime.exRank(body.cid(), body.on());
+        return runtime.exRank(body.characterId(), body.on());
     }
 
     /**
@@ -188,15 +190,15 @@ public class BattleController {
      */
     @PostMapping("/eidolon")
     public Snapshot eidolon(@RequestBody EidolonRequest body) {
-        return runtime.eidolon(body.cid(), body.rank());
+        return runtime.eidolon(body.characterId(), body.rank());
     }
 
     @PostMapping("/entrant")
     public Snapshot entrant(@RequestBody EntryRequest body) {
-        if (body.cid() == null) {
+        if (body.characterId() == null) {
             throw new IllegalArgumentException("an entrant needs a party character id");
         }
-        return runtime.entrant(body.cid(), body.method());
+        return runtime.entrant(body.characterId(), body.method());
     }
 
     @PostMapping("/filter")
@@ -232,10 +234,29 @@ public class BattleController {
         return runtime.party(body.ids(), body.techniques());
     }
 
+    /** Lists every created character; the same list is also in every snapshot as {@code characters}. */
+    @GetMapping("/characters")
+    public List<CharacterView> characters() {
+        return runtime.characters();
+    }
+
+    /** Creates one more independent copy of a game-data character; repeated templates are allowed. */
+    @PostMapping("/characters")
+    public Snapshot createCharacter(@RequestBody CreateCharacterRequest body) {
+        return runtime.createCharacter(body);
+    }
+
+    /** Deletes one created character, returning its equipped relics to the library and removing it from the party. */
+    @DeleteMapping("/characters/{id}")
+    public Snapshot deleteCharacter(@PathVariable int id) {
+        return runtime.deleteCharacter(id);
+    }
+
     /**
-     * Names what the whole party wears for the next battle, and the skill levels it is built at.
+     * Updates the non-relic configuration of created characters by their own ids. Party membership does not
+     * change, and characters left out keep their configuration. Relics are equipped only through their library.
      *
-     * @param body one member per entry, in slot order
+     * @param body one created character per entry
      * @return the screen afterwards
      */
     @PostMapping("/loadouts")
@@ -273,10 +294,10 @@ public class BattleController {
         return runtime.relicPreview(id);
     }
 
-    /** Equips one saved relic on a party member for the next battle. */
+    /** Equips one saved relic on one created character for the next battle. */
     @PostMapping("/relics/{id}/equip")
     public Snapshot equipRelic(@PathVariable int id, @RequestBody EquipRelicRequest body) {
-        return runtime.equipRelic(id, body.cid());
+        return runtime.equipRelic(id, body.characterId());
     }
 
     /** Unequips one saved relic while keeping it in the library. */
@@ -288,7 +309,7 @@ public class BattleController {
     /**
      * Names the skill levels the next battle is built at.
      *
-     * @param body cid to slot to level
+     * @param body created character id to slot to level
      * @return the screen afterwards
      */
     @PostMapping("/levels")
