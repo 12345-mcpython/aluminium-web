@@ -4,6 +4,7 @@ import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AdvanceRequest;
 import com.laosun.web.battle.Views.EntryRequest;
 import com.laosun.web.battle.Views.EndgameView;
+import com.laosun.web.battle.Views.EidolonRequest;
 import com.laosun.web.battle.Views.ExRankRequest;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.MemberRequest;
@@ -171,6 +172,17 @@ public class BattleController {
     @PostMapping("/ex-rank")
     public Snapshot exRank(@RequestBody ExRankRequest body) {
         return runtime.exRank(body.cid(), body.on());
+    }
+
+    /**
+     * Sets one party member's ordinary Eidolon rank for the next battle.
+     *
+     * @param body the character and its rank (0-6)
+     * @return the screen afterwards
+     */
+    @PostMapping("/eidolon")
+    public Snapshot eidolon(@RequestBody EidolonRequest body) {
+        return runtime.eidolon(body.cid(), body.rank());
     }
 
     @PostMapping("/entrant")

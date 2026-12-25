@@ -266,7 +266,7 @@ public final class Views {
     /** What one party member wears, as it comes back on a snapshot. */
     public record LoadoutView(int cid, int level, Integer weaponId, Integer weaponLevel, boolean weaponPromoted,
                               Integer weaponRank, List<RelicView> relics, Map<String, Integer> skillLevels,
-                              boolean exRank) {
+                              boolean exRank, int eidolonRank) {
     }
 
     /** One party member's equippable 奇缘星魂, for the settings screen. */
@@ -371,6 +371,10 @@ public final class Views {
     public record ExRankRequest(int cid, boolean on) {
     }
 
+    /** Sets one party member's ordinary Eidolon rank (0-6) for the next battle. */
+    public record EidolonRequest(int cid, int rank) {
+    }
+
     /** Chooses the teammate who actually enters and whether by technique or map basic attack. */
     public record EntryRequest(Integer cid, String method) {
     }
@@ -404,9 +408,20 @@ public final class Views {
     public record RelicRequest(int setId, String slot, int star, int level, String main, List<SubRequest> subs) {
     }
 
-    /** One party member and what they wear, as a request; a null level means the picked level. */
+    /**
+     * One party member and what they wear, as a request; a null level means the picked level.
+     *
+     * @param eidolonRank how many ordinary Eidolon ranks are active, 0-6; null (or an older file without the
+     *                     field) means 0
+     */
     public record LoadoutRequest(int cid, Integer level, WeaponRequest weapon, List<RelicRequest> relics,
-                                  Map<String, Integer> skillLevels, Boolean exRank) {
+                                  Map<String, Integer> skillLevels, Boolean exRank, Integer eidolonRank) {
+
+        /** The six-field shape predating the ordinary Eidolon setting: no ordinary Eidolons are active. */
+        public LoadoutRequest(int cid, Integer level, WeaponRequest weapon, List<RelicRequest> relics,
+                              Map<String, Integer> skillLevels, Boolean exRank) {
+            this(cid, level, weapon, relics, skillLevels, exRank, 0);
+        }
     }
 
     /**

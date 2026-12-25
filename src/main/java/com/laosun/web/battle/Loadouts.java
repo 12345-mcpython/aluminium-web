@@ -58,8 +58,9 @@ final class Loadouts {
                         relic.main(), subs));
             }
         }
+        int eidolonRank = request.eidolonRank() == null ? 0 : request.eidolonRank();
         return new BattleSession.Loadout(request.cid(), level, spec, relics,
-                Boolean.TRUE.equals(request.exRank()));
+                Boolean.TRUE.equals(request.exRank()), eidolonRank);
     }
 
     /**

@@ -455,7 +455,38 @@ public class BattleRuntime implements DisposableBean {
             List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
             for (BattleSession.Loadout member : loadouts) {
                 next.add(member.cid() == cid
-                        ? new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), member.relics(), on)
+                        ? new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), member.relics(),
+                                on, member.eidolonRank())
+                        : member);
+            }
+            loadouts = List.copyOf(next);
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Sets how many ordinary Eidolon ranks (星魂) one party member brings into the NEXT battle.
+     *
+     * <p>The rank is independent of the character's 奇缘星魂 and of the other loadout fields. The engine's range is
+     * enforced by {@link BattleSession.Loadout}; the setting is locked while a battle is on screen.
+     *
+     * @param cid  the party character id
+     * @param rank how many ranks are active, 0-6
+     * @return the screen afterwards
+     */
+    public Snapshot eidolon(int cid, int rank) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (!partyIds().contains(cid)) {
+                throw new IllegalArgumentException("not in the party: " + cid);
+            }
+            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
+            for (BattleSession.Loadout member : loadouts) {
+                next.add(member.cid() == cid
+                        ? new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), member.relics(),
+                                member.exRank(), rank)
                         : member);
             }
             loadouts = List.copyOf(next);
@@ -781,7 +812,7 @@ public class BattleRuntime implements DisposableBean {
                         relic.main(), subs));
             }
             requests.add(new LoadoutRequest(member.cid(), member.level(), weaponRequest, relics, levels,
-                    member.exRank()));
+                    member.exRank(), member.eidolonRank()));
         }
         return new PersistedBattleState(PersistedBattleState.CURRENT_VERSION, requests,
                 List.copyOf(techniquesOn), entrant, entryMethod.name(), enemyLevel, stageId, unboundedRelics);
@@ -1032,7 +1063,7 @@ public class BattleRuntime implements DisposableBean {
                     weapon == null ? null : weapon.level(),
                     weapon != null && weapon.promoted(),
                     weapon == null ? null : weapon.rank(),
-                    relics, wireLevels, member.exRank()));
+                    relics, wireLevels, member.exRank(), member.eidolonRank()));
         }
         return out;
     }
