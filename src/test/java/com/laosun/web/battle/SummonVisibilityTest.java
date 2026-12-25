@@ -15,7 +15,7 @@ public class SummonVisibilityTest {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
-            Views.Snapshot armed = runtime.party(List.of(1203, 1204), List.of());
+            Views.Snapshot armed = runtime.party(TestCharacters.create(runtime, 1203, 1204), List.of());
             Assertions.assertTrue(armed.summons().isEmpty(), "nothing is summoned before the battle starts");
 
             Views.Snapshot snap = runtime.start();

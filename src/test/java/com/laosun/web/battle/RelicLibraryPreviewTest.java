@@ -1,6 +1,5 @@
 package com.laosun.web.battle;
 
-import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.RelicPreview;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.Snapshot;
@@ -20,7 +19,8 @@ import java.util.Map;
  */
 public class RelicLibraryPreviewTest {
 
-    private static final LoadoutRequest BARE = new LoadoutRequest(1204, 80, null, Map.of(), false, 0);
+    private static final StoredCharacter BARE =
+            new StoredCharacter(1, 1204, 80, null, Map.of(), false, 0, false);
     private static final RelicRequest HEAD = new RelicRequest(101, "HEAD", 5, 15, "HEALTH",
             List.of(new SubRequest("CRIT_CHANCE", 1, 4)));
     private static final RelicRequest HAND = new RelicRequest(101, "HAND", 5, 14, "ATTACK", List.of());
@@ -32,12 +32,15 @@ public class RelicLibraryPreviewTest {
         Path file = directory.resolve("web-state.json");
         BattleRuntime runtime = new BattleRuntime(new EventStream(), new BattleStateStore(file));
         try {
-            runtime.party(List.of(1204, 1002), List.of());
+            List<Integer> ids = TestCharacters.create(runtime, 1204, 1002);
+            int a = ids.get(0);
+            int b = ids.get(1);
+            runtime.party(ids, List.of());
             runtime.addRelic(HEAD);
             runtime.addRelic(HAND);
             runtime.addRelic(BODY);
-            runtime.equipRelic(1, 1204);
-            runtime.equipRelic(2, 1002);
+            runtime.equipRelic(1, a);
+            runtime.equipRelic(2, b);
             Snapshot before = runtime.state();
             String savedBefore = Files.readString(file);
 
@@ -92,9 +95,10 @@ public class RelicLibraryPreviewTest {
         Path file = directory.resolve("web-state.json");
         BattleRuntime runtime = new BattleRuntime(new EventStream(), new BattleStateStore(file));
         try {
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.addRelic(HEAD);
-            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(1, characterId);
             runtime.open();
             runtime.start();
             Snapshot before = runtime.state();

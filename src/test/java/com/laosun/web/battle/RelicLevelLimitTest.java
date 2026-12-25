@@ -1,6 +1,5 @@
 package com.laosun.web.battle;
 
-import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.Snapshot;
@@ -16,7 +15,8 @@ import java.util.Map;
  */
 public class RelicLevelLimitTest {
 
-    private static final LoadoutRequest BARE = new LoadoutRequest(1204, 80, null, Map.of(), false, 0);
+    private static final StoredCharacter BARE =
+            new StoredCharacter(1, 1204, 80, null, Map.of(), false, 0, false);
 
     @Test
     public void thePreviewAcceptsAnOverlevelledMainAttributeOnlyWhenUnbounded() {
@@ -46,10 +46,11 @@ public class RelicLevelLimitTest {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.settings(null, true);
             runtime.addRelic(relic(16));
-            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(1, characterId);
 
             Views.Snapshot started = runtime.start();
 
@@ -67,10 +68,11 @@ public class RelicLevelLimitTest {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.settings(null, true);
             runtime.addRelic(relic(16));
-            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(1, characterId);
             runtime.settings(null, false);
 
             IllegalArgumentException refused = Assertions.assertThrows(IllegalArgumentException.class,

@@ -71,7 +71,7 @@ public class EndgameSelectionTest {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
-            runtime.party(List.of(1002), List.of());
+            runtime.party(List.of(TestCharacters.createOne(runtime, 1002)), List.of());
 
             Views.Snapshot normal = runtime.stage(normalStage);
             Assertions.assertEquals(normalStage, normal.stageId());

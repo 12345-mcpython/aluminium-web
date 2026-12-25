@@ -26,10 +26,12 @@ public class RelicLibraryPersistenceTest {
 
         BattleRuntime first = new BattleRuntime(new EventStream(), store);
         try {
-            first.party(List.of(1204, 1002), List.of());
+            List<Integer> ids = TestCharacters.create(first, 1204, 1002);
+            int a = ids.get(0);
+            first.party(ids, List.of());
             first.addRelic(head);
             first.addRelic(hand);
-            expected = first.equipRelic(1, 1204);
+            expected = first.equipRelic(1, a);
         } finally {
             first.destroy();
         }
@@ -41,7 +43,8 @@ public class RelicLibraryPersistenceTest {
             Assertions.assertEquals(expected.relicLibrary(), second.relics());
             Assertions.assertEquals(List.of(1, 2), restored.relicLibrary().stream()
                     .map(RelicLibraryItemView::id).toList());
-            Assertions.assertEquals(1204, restored.relicLibrary().getFirst().equippedBy());
+            Assertions.assertEquals(expected.loadouts().getFirst().id(),
+                    restored.relicLibrary().getFirst().equippedBy());
             Assertions.assertNull(restored.relicLibrary().getLast().equippedBy());
             Assertions.assertEquals(List.of(1), restored.loadouts().getFirst().relicIds(),
                     "the member's loadout is restored with an id reference to the worn library piece");
@@ -52,7 +55,8 @@ public class RelicLibraryPersistenceTest {
             Snapshot edited = second.updateRelic(1, new RelicRequest(101, "HEAD", 5, 13, "HEALTH", List.of()));
             Assertions.assertEquals(13, edited.relicLibrary().getFirst().level(),
                     "editing the restored equipped piece still writes through to its wearer");
-            Assertions.assertEquals(13, second.preview(new LoadoutRequest(1204, 80, null, Map.of(), false, 0))
+            Assertions.assertEquals(13, second.preview(new LoadoutRequest(expected.loadouts().getFirst().id(),
+                                    80, null, Map.of(), false, 0))
                             .relics().getFirst().level(),
                     "the preview after the edit uses the restored library equipment");
             Snapshot unequipped = second.unequipRelic(1);

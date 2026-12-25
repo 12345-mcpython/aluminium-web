@@ -30,7 +30,7 @@ public class EnemyMechanicsViewTest {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
-            runtime.party(List.of(1002), List.of());
+            runtime.party(List.of(TestCharacters.createOne(runtime, 1002)), List.of());
             Snapshot started = runtime.start();
 
             Assertions.assertEquals("RUNNING", started.phase());
@@ -71,7 +71,7 @@ public class EnemyMechanicsViewTest {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
-            runtime.party(List.of(1002), List.of());
+            runtime.party(List.of(TestCharacters.createOne(runtime, 1002)), List.of());
             runtime.stage(INVASION_STAGE);
             Snapshot started = runtime.start();
 

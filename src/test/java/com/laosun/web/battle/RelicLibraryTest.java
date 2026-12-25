@@ -1,7 +1,7 @@
 package com.laosun.web.battle;
 
 import com.laosun.web.battle.Views.LoadoutRequest;
-import com.laosun.web.battle.Views.LoadoutView;
+import com.laosun.web.battle.Views.CharacterView;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.SubRequest;
@@ -97,18 +97,19 @@ public class RelicLibraryTest {
     public void aSavedRelicCanBeEquippedEditedReplacedAndUnequipped() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.addRelic(HEAD_15);
-            Snapshot equipped = runtime.equipRelic(1, 1204);
+            Snapshot equipped = runtime.equipRelic(1, characterId);
             RelicLibraryItemView first = equipped.relicLibrary().getFirst();
-            Assertions.assertEquals(1204, first.equippedBy());
-            LoadoutView wearer = member(equipped, 1204);
+            Assertions.assertEquals(characterId, first.equippedBy());
+            CharacterView wearer = member(equipped, 1204);
             Assertions.assertEquals(List.of(1), wearer.relicIds());
             Assertions.assertEquals(15, runtime.preview(requestOf(wearer)).relics().getFirst().level());
 
             // A whole-loadout update no longer carries relics: it must leave the library's equipment alone.
             Snapshot roundTripped = runtime.loadouts(List.of(requestOf(wearer)));
-            Assertions.assertEquals(1204, roundTripped.relicLibrary().getFirst().equippedBy());
+            Assertions.assertEquals(characterId, roundTripped.relicLibrary().getFirst().equippedBy());
             Assertions.assertEquals(List.of(1), member(roundTripped, 1204).relicIds(),
                     "a whole-loadout update cannot change or drop library relics");
 
@@ -118,13 +119,13 @@ public class RelicLibraryTest {
                     "editing an equipped relic changes what the member would go into battle with");
 
             runtime.addRelic(HEAD_13);
-            Snapshot replaced = runtime.equipRelic(2, 1204);
+            Snapshot replaced = runtime.equipRelic(2, characterId);
             Assertions.assertNull(replaced.relicLibrary().getFirst().equippedBy(),
                     "the old piece stays in the library but is no longer equipped");
-            Assertions.assertEquals(1204, replaced.relicLibrary().getLast().equippedBy());
+            Assertions.assertEquals(characterId, replaced.relicLibrary().getLast().equippedBy());
             Assertions.assertEquals(List.of(2), member(replaced, 1204).relicIds());
             Assertions.assertThrows(IllegalArgumentException.class, () -> runtime.equipRelic(2, 999),
-                    "equipping to a character outside the party is refused");
+                    "equipping to an unknown character is refused");
             Assertions.assertThrows(IllegalArgumentException.class, () -> runtime.deleteRelic(2),
                     "an equipped relic must be unequipped before deletion");
 
@@ -137,10 +138,10 @@ public class RelicLibraryTest {
             Assertions.assertEquals(List.of(1), deletedSecond.relicLibrary().stream()
                     .map(RelicLibraryItemView::id).toList());
 
-            runtime.equipRelic(1, 1204);
-            Snapshot weaponChanged = runtime.loadouts(List.of(new LoadoutRequest(1204, 80,
+            runtime.equipRelic(1, characterId);
+            Snapshot weaponChanged = runtime.loadouts(List.of(new LoadoutRequest(characterId, 80,
                     new WeaponRequest(23018, 80, true, 1), Map.of(), false, 0)));
-            Assertions.assertEquals(1204, weaponChanged.relicLibrary().getFirst().equippedBy());
+            Assertions.assertEquals(characterId, weaponChanged.relicLibrary().getFirst().equippedBy());
             Assertions.assertEquals(List.of(1), member(weaponChanged, 1204).relicIds(),
                     "updating the weapon leaves the library-equipped relic in place");
         } finally {
@@ -149,20 +150,25 @@ public class RelicLibraryTest {
     }
 
     @Test
-    public void removingAMemberReleasesTheirRelicsBackToTheLibrary() {
+    public void leavingThePartyKeepsTheCharactersRelicsOnThatCopy() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
-            runtime.party(List.of(1204, 1002), List.of());
+            List<Integer> ids = TestCharacters.create(runtime, 1204, 1002);
+            int a = ids.get(0);
+            int b = ids.get(1);
+            runtime.party(ids, List.of());
             runtime.addRelic(HEAD_15);
-            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(1, a);
 
-            Snapshot reduced = runtime.party(List.of(1002), List.of());
-            Assertions.assertNull(reduced.relicLibrary().getFirst().equippedBy());
+            Snapshot reduced = runtime.party(List.of(b), List.of());
+            Assertions.assertEquals(a, reduced.relicLibrary().getFirst().equippedBy());
             Assertions.assertEquals(1, reduced.relicLibrary().size(), "the piece stays in the library");
+            Assertions.assertEquals(List.of(1), TestCharacters.byId(reduced, a).relicIds());
+            Assertions.assertFalse(TestCharacters.byId(reduced, a).inParty());
 
-            Snapshot readded = runtime.party(List.of(1002, 1204), List.of());
-            Assertions.assertTrue(member(readded, 1204).relicIds().isEmpty(),
-                    "a member who left and rejoined starts without the old worn piece");
+            Snapshot readded = runtime.party(List.of(b, a), List.of());
+            Assertions.assertEquals(List.of(1), member(readded, 1204).relicIds(),
+                    "a copy who left and rejoined still wears the relic equipped on that copy");
         } finally {
             runtime.destroy();
         }
@@ -186,15 +192,15 @@ public class RelicLibraryTest {
         }
     }
 
-    private static LoadoutView member(Snapshot snapshot, int cid) {
+    private static CharacterView member(Snapshot snapshot, int cid) {
         return snapshot.loadouts().stream().filter(one -> one.cid() == cid).findFirst().orElseThrow();
     }
 
-    private static LoadoutRequest requestOf(LoadoutView member) {
+    private static LoadoutRequest requestOf(CharacterView member) {
         WeaponRequest weapon = member.weaponId() == null ? null
                 : new WeaponRequest(member.weaponId(), member.weaponLevel(), member.weaponPromoted(),
                 member.weaponRank());
-        return new LoadoutRequest(member.cid(), member.level(), weapon, member.skillLevels(),
+        return new LoadoutRequest(member.id(), member.level(), weapon, member.skillLevels(),
                 member.exRank(), member.eidolonRank());
     }
 }

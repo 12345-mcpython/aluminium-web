@@ -18,17 +18,16 @@ import java.util.Map;
  */
 public class RelicPromotionLimitTest {
 
-    private static final LoadoutRequest BARE = new LoadoutRequest(1204, 80, null, Map.of(), false, 0);
-
     @Test
     public void fivePromotionsAreSharedByAllSubAttributesOfARelic() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 3), sub("SPEED", 2)));
-            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(1, characterId);
 
-            PreviewView preview = runtime.preview(BARE);
+            PreviewView preview = runtime.preview(request(characterId));
             List<AffixView> subs = preview.relics().getFirst().subs();
             Assertions.assertEquals(3, subs.get(0).promoteLevel());
             Assertions.assertEquals(2, subs.get(1).promoteLevel());
@@ -56,13 +55,14 @@ public class RelicPromotionLimitTest {
     public void separateRelicsKeepSeparateFivePromotionBudgets() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 5)));
             runtime.addRelic(relic("HAND", sub("SPEED", 5)));
-            runtime.equipRelic(1, 1204);
-            runtime.equipRelic(2, 1204);
+            runtime.equipRelic(1, characterId);
+            runtime.equipRelic(2, characterId);
 
-            PreviewView preview = runtime.preview(BARE);
+            PreviewView preview = runtime.preview(request(characterId));
             Assertions.assertEquals(2, preview.relics().size());
             Assertions.assertEquals(5, preview.relics().get(0).subs().getFirst().promoteLevel());
             Assertions.assertEquals(5, preview.relics().get(1).subs().getFirst().promoteLevel());
@@ -75,12 +75,13 @@ public class RelicPromotionLimitTest {
     public void unboundedRelicsLiftThePerRelicTotal() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
-            runtime.party(List.of(1204), List.of());
+            int characterId = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(characterId), List.of());
             runtime.settings(null, true);
             runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 6), sub("SPEED", 6)));
-            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(1, characterId);
 
-            List<AffixView> subs = runtime.preview(BARE).relics().getFirst().subs();
+            List<AffixView> subs = runtime.preview(request(characterId)).relics().getFirst().subs();
             Assertions.assertEquals(6, subs.get(0).promoteLevel());
             Assertions.assertEquals(6, subs.get(1).promoteLevel());
         } finally {
@@ -91,6 +92,10 @@ public class RelicPromotionLimitTest {
     private static RelicRequest relic(String slot, SubRequest... subs) {
         return new RelicRequest(101, slot, 5, 15, slot.equals("HEAD") ? "HEALTH" : "ATTACK",
                 List.of(subs));
+    }
+
+    private static LoadoutRequest request(int characterId) {
+        return new LoadoutRequest(characterId, 80, null, Map.of(), false, 0);
     }
 
     private static SubRequest sub(String type, int promoteLevel) {

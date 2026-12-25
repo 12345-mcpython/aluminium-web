@@ -33,20 +33,25 @@ public class BattleStatePersistenceTest {
 
         BattleRuntime first = new BattleRuntime(new EventStream(), store);
         Views.Snapshot expected;
+        int a = -1;
+        int b = -1;
         try {
             first.open();
-            first.party(List.of(1204, 1002), List.of(1204, 1002));
+            List<Integer> ids = TestCharacters.create(first, 1204, 1002);
+            a = ids.get(0);
+            b = ids.get(1);
+            first.party(ids, ids);
             first.settings(enemyLevel, true);
             first.addRelic(new RelicRequest(101, "HEAD", 5, 16, "HEALTH",
                     List.of(new SubRequest("CRIT_CHANCE", 1, 4))));
-            first.equipRelic(1, 1204);
+            first.equipRelic(1, a);
             first.loadouts(List.of(
-                    new LoadoutRequest(1204, 80, new WeaponRequest(20000, 70, true, 2),
+                    new LoadoutRequest(a, 80, new WeaponRequest(20000, 70, true, 2),
                             Map.of("COMMON", 2), true, 4),
-                    new LoadoutRequest(1002, 80, null, Map.of("COMMON", 3), false, 0)));
-            first.levels(Map.of(1204, Map.of("SKILL", 2)));
-            first.technique(1204);
-            first.entrant(1002, "MAP_ATTACK");
+                    new LoadoutRequest(b, 80, null, Map.of("COMMON", 3), false, 0)));
+            first.levels(Map.of(a, Map.of("SKILL", 2)));
+            first.technique(a);
+            first.entrant(b, "MAP_ATTACK");
             first.stage(stageId);
             expected = first.close();
             Assertions.assertTrue(Files.isRegularFile(file), "changing a setting writes the file");
@@ -58,11 +63,11 @@ public class BattleStatePersistenceTest {
         try {
             Views.Snapshot restored = second.state();
             Assertions.assertEquals(expected, restored);
-            Assertions.assertEquals(List.of(1204, 1002), restored.partyIds());
+            Assertions.assertEquals(List.of(a, b), restored.partyIds());
             Assertions.assertEquals(enemyLevel, restored.enemyLevel());
             Assertions.assertEquals(stageId, restored.stageId());
             Assertions.assertTrue(restored.unboundedRelics());
-            Assertions.assertEquals(1002, restored.entrant());
+            Assertions.assertEquals(b, restored.entrant());
             Assertions.assertEquals("MAP_ATTACK", restored.entryMethod());
             Assertions.assertFalse(restored.techniques().stream()
                     .filter(technique -> technique.cid() == 1204)
@@ -71,7 +76,7 @@ public class BattleStatePersistenceTest {
             Assertions.assertEquals(4, restored.loadouts().getFirst().eidolonRank());
             Assertions.assertEquals(List.of(1), restored.loadouts().getFirst().relicIds());
             Assertions.assertEquals(16, restored.relicLibrary().getFirst().level());
-            Assertions.assertEquals(1204, restored.relicLibrary().getFirst().equippedBy());
+            Assertions.assertEquals(a, restored.relicLibrary().getFirst().equippedBy());
             Assertions.assertTrue(restored.loadouts().getLast().relicIds().isEmpty());
             Assertions.assertEquals(20000, restored.loadouts().getFirst().weaponId());
             Assertions.assertEquals(2, restored.loadouts().getFirst().weaponRank());
@@ -106,15 +111,17 @@ public class BattleStatePersistenceTest {
         }
 
         BattleRuntime changed = new BattleRuntime(new EventStream(), store);
+        int chosen = -1;
         try {
-            changed.party(List.of(1204), List.of());
+            chosen = TestCharacters.createOne(changed, 1204);
+            changed.party(List.of(chosen), List.of());
         } finally {
             changed.destroy();
         }
 
         BattleRuntime next = new BattleRuntime(new EventStream(), store);
         try {
-            Assertions.assertEquals(List.of(1204), next.state().partyIds(),
+            Assertions.assertEquals(List.of(chosen), next.state().partyIds(),
                     "a successful change writes a fresh valid file over the broken one");
         } finally {
             next.destroy();
@@ -140,6 +147,26 @@ public class BattleStatePersistenceTest {
                     "the rejected file cannot bring its old presets into the library");
             Assertions.assertTrue(restored.loadouts().stream()
                     .allMatch(member -> member.relicIds().isEmpty()));
+        } finally {
+            runtime.destroy();
+        }
+    }
+
+    @Test
+    public void thePreviousCidKeyedPartyShapeIsNotLoaded(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("web-state.json");
+        Files.writeString(file, """
+                {"version":2,"loadouts":[{"cid":1204,"level":80,"weapon":null,
+                "skillLevels":{},"exRank":true,"eidolonRank":0}],"techniques":[1204],
+                "entrant":1204,"entryMethod":"TECHNIQUE","enemyLevel":90,"stageId":null,
+                "unboundedRelics":false,"relicLibrary":[],"nextRelicId":1}
+                """);
+        BattleRuntime runtime = new BattleRuntime(new EventStream(), new BattleStateStore(file));
+        try {
+            Views.Snapshot restored = runtime.state();
+            Assertions.assertTrue(restored.characters().stream().noneMatch(copy -> copy.cid() == 1204),
+                    "the previous cid-keyed save is not migrated into character copies");
+            Assertions.assertNotEquals(List.of(1204), restored.partyIds());
         } finally {
             runtime.destroy();
         }
