@@ -2,14 +2,17 @@ package com.laosun.web.battle;
 
 import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicRequest;
+import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.Snapshot;
 import com.laosun.web.battle.Views.SubRequest;
+import com.laosun.web.battle.Views.WeaponRequest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
+import java.util.Map;
 
 /** Reliquary-archiver exports convert into library pieces and can replace or append to the existing library. */
 public class ReliquaryArchiveTest {
@@ -17,10 +20,31 @@ public class ReliquaryArchiveTest {
     private static final String ARCHIVE = """
             {
               "source": "reliquary_archiver",
+              "characters": [
+                {
+                  "id": "1002", "level": 70, "eidolon": 6,
+                  "skills": {"basic": 3, "skill": 4, "ult": 5, "talent": 4}
+                },
+                {
+                  "id": "1204", "level": 60, "eidolon": 0,
+                  "skills": {"basic": 1, "skill": 1, "ult": 1, "talent": 1},
+                  "affinitive_eidolons": [120401]
+                },
+                {
+                  "id": "1306", "level": 80, "eidolon": 2,
+                  "skills": {"basic": 4, "skill": 8, "ult": 8, "talent": 8}
+                }
+              ],
+              "light_cones": [
+                {
+                  "id": "21003", "level": 60, "ascension": 5,
+                  "superimposition": 2, "location": "1002"
+                }
+              ],
               "relics": [
                 {
                   "set_id": "302", "slot": "Link Rope", "rarity": 5, "level": 15,
-                  "mainstat": "Energy Regeneration Rate", "location": "",
+                  "mainstat": "Energy Regeneration Rate", "location": "1204",
                   "substats": [
                     {"key": "HP_", "value": 6.9120007, "count": 2},
                     {"key": "ATK_", "value": 7.344001, "count": 2},
@@ -127,6 +151,91 @@ public class ReliquaryArchiveTest {
     }
 
     @Test
+    public void appendAddsArchivedCharactersWithTheirOwnLightConesSkillsAndWornRelics() {
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            int oldCharacter = TestCharacters.createOne(runtime, 1003);
+            runtime.party(List.of(oldCharacter), List.of());
+            runtime.addRelic(EXISTING);
+            runtime.equipRelic(1, oldCharacter);
+
+            Snapshot imported = runtime.importAccount(account(ARCHIVE), "append");
+            Assertions.assertEquals(7, imported.characters().size(), "the three default copies plus three imported");
+            Assertions.assertEquals(List.of(oldCharacter), imported.partyIds(), "append leaves the party unchanged");
+            Assertions.assertEquals(oldCharacter, imported.relicLibrary().getFirst().equippedBy());
+            Assertions.assertEquals(List.of(1, 2, 3), imported.relicLibrary().stream()
+                    .map(RelicLibraryItemView::id).toList());
+
+            Views.CharacterView danHeng = imported.characters().stream()
+                    .filter(copy -> copy.cid() == 1002).findFirst().orElseThrow();
+            Assertions.assertTrue(danHeng.id() > 3);
+            Assertions.assertFalse(danHeng.inParty());
+            Assertions.assertEquals(70, danHeng.level());
+            Assertions.assertEquals(6, danHeng.eidolonRank());
+            Assertions.assertEquals(Map.of("COMMON", 3, "SKILL", 4, "ULTRA", 5, "TALENT", 4),
+                    danHeng.skillLevels());
+            Assertions.assertEquals(21003, danHeng.weaponId());
+            Assertions.assertEquals(60, danHeng.weaponLevel());
+            Assertions.assertTrue(danHeng.weaponPromoted());
+            Assertions.assertEquals(2, danHeng.weaponRank());
+            Assertions.assertTrue(danHeng.relicIds().isEmpty());
+
+            Views.CharacterView jingYuan = imported.characters().stream()
+                    .filter(copy -> copy.cid() == 1204).findFirst().orElseThrow();
+            Assertions.assertEquals(60, jingYuan.level());
+            Assertions.assertTrue(jingYuan.exRank(), "the archived affinitive Eidolon becomes the EX-rank switch");
+            Assertions.assertEquals(List.of(2), jingYuan.relicIds());
+            Assertions.assertEquals(jingYuan.id(), imported.relicLibrary().get(1).equippedBy());
+
+            Views.CharacterView silverWolf = imported.characters().stream()
+                    .filter(copy -> copy.cid() == 1306).findFirst().orElseThrow();
+            Assertions.assertEquals(2, silverWolf.eidolonRank());
+            Assertions.assertEquals(Map.of("COMMON", 4, "SKILL", 8, "ULTRA", 8, "TALENT", 8),
+                    silverWolf.skillLevels());
+            Assertions.assertEquals(List.of(3), silverWolf.relicIds());
+            Assertions.assertEquals(silverWolf.id(), imported.relicLibrary().get(2).equippedBy());
+
+            Views.PreviewView built = runtime.preview(requestOf(jingYuan));
+            Assertions.assertTrue(built.relics().size() == 1);
+            Assertions.assertEquals("ENERGY_REGENERATION_RATE", built.relics().getFirst().main().attribute());
+            Views.PreviewView cone = runtime.preview(requestOf(danHeng));
+            Assertions.assertEquals(21003, cone.weapon().id(), "the imported light cone is part of the built character");
+        } finally {
+            runtime.destroy();
+        }
+    }
+
+    @Test
+    public void overwriteReplacesTheRosterAndMapsThePreviousPartyToImportedCopies() {
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            int oldJingYuan = TestCharacters.createOne(runtime, 1204);
+            runtime.party(List.of(oldJingYuan), List.of());
+            runtime.addRelic(EXISTING);
+            runtime.equipRelic(1, oldJingYuan);
+
+            Snapshot overwritten = runtime.importAccount(account(ARCHIVE), "overwrite");
+            Assertions.assertEquals(List.of(1002, 1204, 1306), overwritten.characters().stream()
+                    .map(Views.CharacterView::cid).toList());
+            Assertions.assertEquals(3, overwritten.characters().size());
+            Views.CharacterView importedJingYuan = overwritten.characters().stream()
+                    .filter(copy -> copy.cid() == 1204).findFirst().orElseThrow();
+            Assertions.assertNotEquals(oldJingYuan, importedJingYuan.id(),
+                    "the overwritten roster has fresh copy ids and never reuses the deleted ones");
+            Assertions.assertEquals(List.of(importedJingYuan.id()), overwritten.partyIds(),
+                    "the previous party template maps to its imported copy");
+            Assertions.assertEquals(List.of(2, 3), overwritten.relicLibrary().stream()
+                    .map(RelicLibraryItemView::id).toList());
+            Assertions.assertTrue(overwritten.relicLibrary().getLast().equippedBy() > 0);
+            Assertions.assertEquals(List.of(2), importedJingYuan.relicIds());
+            Assertions.assertEquals(1204, overwritten.techniques().getFirst().cid());
+            Assertions.assertEquals(importedJingYuan.id(), overwritten.entrant());
+        } finally {
+            runtime.destroy();
+        }
+    }
+
+    @Test
     public void malformedArchiveValuesAreRefusedWithTheirRelicIndex() {
         JsonMapper mapper = JsonMapper.builder().build();
         JsonNode badMain = mapper.readTree(ARCHIVE.replace("Energy Regeneration Rate", "Imaginary Main"));
@@ -146,5 +255,18 @@ public class ReliquaryArchiveTest {
         } catch (RuntimeException invalid) {
             throw invalid;
         }
+    }
+
+    private static ReliquaryArchive.ArchivedAccount account(String json) {
+        JsonNode root = JsonMapper.builder().build().readTree(json);
+        return ReliquaryArchive.account(root);
+    }
+
+    private static LoadoutRequest requestOf(Views.CharacterView member) {
+        WeaponRequest weapon = member.weaponId() == null ? null
+                : new WeaponRequest(member.weaponId(), member.weaponLevel(), member.weaponPromoted(),
+                member.weaponRank());
+        return new LoadoutRequest(member.id(), member.level(), weapon, member.skillLevels(),
+                member.exRank(), member.eidolonRank());
     }
 }
