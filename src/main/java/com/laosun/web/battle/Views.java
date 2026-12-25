@@ -18,9 +18,22 @@ public final class Views {
      * toughness type, {@code toughnessElement}). {@code weaknesses} lists what an enemy is weak to, data weaknesses
      * and effect-inserted ones together, and is empty for our own side. {@code states} and {@code stats} are already
      * worded for a reader (see {@link PlainText}).
+     *
+     * <p>{@code hpBars} / {@code hpBarIndex} are the monster's HP bars: only the current bar's ceiling is
+     * {@code maxHp}, so a bar change reads as a full bar rather than as a heal. {@code gluttony} says whether the
+     * monster carries a 贪饕 rule at all; {@code gluttonyState} is {@code NORMAL} before the first mortal hit,
+     * {@code ACTIVATED} while the lock holds, and {@code DISABLED} once the suppression reached
+     * {@code killThreshold} and released it. {@code gluttonyArmed} is false while the monster is in a phase the rule
+     * is not armed for. {@code killMarkRatio} is the suppression progress the engine holds, in [0, 1].
+     * {@code extraActions} is the monster's own per-turn allowance and {@code extraActionsLeft} what is still
+     * unspent in the current turn chain.
      */
     public record UnitView(String camp, int index, String name, String nameCn, boolean dead,
                            double hp, double maxHp, double shield,
+                           int hpBars, int hpBarIndex,
+                           boolean gluttony, String gluttonyState, boolean gluttonyArmed,
+                           double killMarkRatio, double killThreshold,
+                           int extraActions, int extraActionsLeft,
                            double energy, double maxEnergy,
                            double speed, double attack, double defence,
                            int brokenTurns, boolean ultReady, List<StateView> states,
@@ -280,6 +293,10 @@ public final class Views {
      * open but not started, so nothing has been built yet), {@code RUNNING}, or {@code OVER} (finished, and about to
      * be destroyed). {@code locked} is the same thing said as a rule: the party, the equipment, the skill levels
      * and the settings may not change while a battle is running or finished.
+     *
+     * <p>{@code freeTurn} says the turn {@code nextActor} is about to take spends no action value -- an extra turn or
+     * an inserted action -- and {@code extraTurn} narrows that to the extra turn the game names, so a screen can
+     * word the two apart instead of calling both the same thing.
      */
     public record Snapshot(String status, boolean over, boolean started,
                            boolean awaitingOrders, boolean hasOrders,
@@ -295,7 +312,7 @@ public final class Views {
                            List<ExRankChoiceView> exRanks,
                            String phase, boolean locked,
                            Integer stageId, int wave, int waveCount,
-                           Integer roundLimit, Integer roundsLeft) {
+                           Integer roundLimit, Integer roundsLeft, boolean freeTurn, boolean extraTurn) {
     }
 
     /**

@@ -839,7 +839,8 @@ public class BattleRuntime implements DisposableBean {
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
                 phase, true,
-                stageId, s.wave(), s.waveCount(), s.roundLimit(), s.roundsLeft());
+                stageId, s.wave(), s.waveCount(), s.roundLimit(), s.roundsLeft(),
+                s.nextTurnIsFree(), s.nextTurnIsExtraTurn());
     }
 
     /** The screen while no battle is built: the party and the settings it would start with, and nothing else. */
@@ -857,7 +858,7 @@ public class BattleRuntime implements DisposableBean {
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
                 phase, false,
-                stageId, 0, 0, null, null);
+                stageId, 0, 0, null, null, false, false);
     }
 
     /** One technique switch per party member, named the way the camps draw it. */
@@ -927,6 +928,15 @@ public class BattleRuntime implements DisposableBean {
         boolean broken = false;
         String toughnessElement = "";
         List<String> weaknesses = List.of();
+        int hpBars = 1;
+        int hpBarIndex = 0;
+        boolean gluttony = false;
+        String gluttonyState = "";
+        boolean gluttonyArmed = false;
+        double killMarkRatio = 0;
+        double killThreshold = 0;
+        int extraActions = 0;
+        int extraActionsLeft = 0;
         if (who instanceof Enemy foe) {
             toughness = foe.getStance();
             maxToughness = foe.getMaxStance();
@@ -934,6 +944,18 @@ public class BattleRuntime implements DisposableBean {
             broken = foe.isBroken();
             toughnessElement = name(foe.getStanceType());
             weaknesses = weaknessesOf(foe);
+            hpBars = s.hpBarCount(foe);
+            hpBarIndex = s.hpBarIndex(foe);
+            BattleSession.Gluttony lock = s.gluttony(foe);
+            if (lock != null) {
+                gluttony = true;
+                gluttonyState = lock.disabled() ? "DISABLED" : (lock.firstTriggered() ? "ACTIVATED" : "NORMAL");
+                gluttonyArmed = lock.eligible();
+                killMarkRatio = lock.dirtyRatio();
+                killThreshold = lock.killThreshold();
+            }
+            extraActions = s.extraActionsPerTurn(foe);
+            extraActionsLeft = s.extraActionsRemaining(foe);
         }
         String element = "";
         // A character is drawn by its English name in the camps and in the battle log; its Chinese name is in
@@ -945,6 +967,9 @@ public class BattleRuntime implements DisposableBean {
         }
         return new UnitView(camp, index, who.getName(), nameCn, who.isDeath(),
                 who.getCurrentHp(), who.getMaxHp(), who.getShield(),
+                hpBars, hpBarIndex,
+                gluttony, gluttonyState, gluttonyArmed, killMarkRatio, killThreshold,
+                extraActions, extraActionsLeft,
                 who.getCurrentEnergy(), who.getMaxEnergy(),
                 attribute(who, AttributeType.SPEED),
                 attribute(who, AttributeType.ATTACK),
