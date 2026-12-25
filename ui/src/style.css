@@ -1171,6 +1171,11 @@ button small {
   width: 112px;
 }
 
+/* The main level can reach the full ten-digit integer bound. */
+.relic .field input[type='number'] {
+  width: 136px;
+}
+
 .gear select:focus,
 .gear input:focus {
   outline: none;
