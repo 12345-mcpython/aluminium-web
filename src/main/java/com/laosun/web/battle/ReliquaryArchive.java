@@ -1,15 +1,18 @@
 package com.laosun.web.battle;
 
 import com.laosun.aluminium.content.Constant;
+import com.laosun.aluminium.data.ExRanks;
 import com.laosun.aluminium.enums.AttributeType;
 import com.laosun.aluminium.enums.RelicType;
 import com.laosun.aluminium.model.RelicSubAttribute;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.SubRequest;
+import com.laosun.web.battle.Views.WeaponRequest;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -64,6 +67,26 @@ final class ReliquaryArchive {
             Map.entry("Effect RES_", AttributeType.EFFECT_RESISTANCE),
             Map.entry("Break Effect_", AttributeType.BREAKING_EFFECT));
 
+    private static final Map<String, String> SKILLS = Map.of(
+            "basic", "COMMON",
+            "skill", "SKILL",
+            "ult", "ULTRA",
+            "talent", "TALENT",
+            "elation", "ELATION_SKILL");
+
+    /** One character copy read from the archive. */
+    record ArchivedCharacter(int cid, int level, int eidolonRank, boolean exRank,
+                             Map<String, Integer> skillLevels, WeaponRequest weapon) {
+    }
+
+    /** One relic read from the archive and the template id the archive says is wearing it. */
+    record ArchivedRelic(RelicRequest request, Integer ownerCid) {
+    }
+
+    /** The parts of the archive that floor the player's roster: characters and their relics. */
+    record ArchivedAccount(List<ArchivedCharacter> characters, List<ArchivedRelic> relics) {
+    }
+
     private ReliquaryArchive() {
     }
 
@@ -78,18 +101,7 @@ final class ReliquaryArchive {
         if (archive == null) {
             throw new IllegalArgumentException("a reliquary-archiver archive is required");
         }
-        JsonNode relics;
-        if (archive.isArray()) {
-            relics = archive;
-        } else if (archive.isObject()) {
-            String source = text(archive, "source");
-            if (source != null && !source.isBlank() && !source.equals("reliquary_archiver")) {
-                throw new IllegalArgumentException("unsupported archive source: " + source);
-            }
-            relics = archive.get("relics");
-        } else {
-            relics = null;
-        }
+        JsonNode relics = root(archive) ? archive.get("relics") : archive;
         if (relics == null || !relics.isArray()) {
             throw new IllegalArgumentException("not a reliquary-archiver archive: missing relics[]");
         }
@@ -104,6 +116,141 @@ final class ReliquaryArchive {
             index++;
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * Reads the archived characters, their equipped light cones, and the relics together with the character
+     * template each was worn by. The caller maps those templates to the newly created copy ids.
+     *
+     * @param archive the parsed export object
+     * @return characters and owned relic entries
+     */
+    static ArchivedAccount account(JsonNode archive) {
+        if (!root(archive)) {
+            throw new IllegalArgumentException("a reliquary-archiver archive object is required");
+        }
+        JsonNode characterNodes = archive.get("characters");
+        JsonNode coneNodes = archive.get("light_cones");
+        JsonNode relicNodes = archive.get("relics");
+        if (characterNodes == null || !characterNodes.isArray()) {
+            throw new IllegalArgumentException("not a reliquary-archiver archive: missing characters[]");
+        }
+        if (coneNodes == null || !coneNodes.isArray()) {
+            throw new IllegalArgumentException("not a reliquary-archiver archive: missing light_cones[]");
+        }
+        if (relicNodes == null || !relicNodes.isArray()) {
+            throw new IllegalArgumentException("not a reliquary-archiver archive: missing relics[]");
+        }
+
+        Map<String, WeaponRequest> cones = new LinkedHashMap<>();
+        int index = 0;
+        for (JsonNode node : coneNodes) {
+            try {
+                if (node == null || !node.isObject()) {
+                    throw new IllegalArgumentException("the light cone entry is not an object");
+                }
+                String owner = owner(node, "location");
+                if (owner == null) {
+                    index++;
+                    continue;
+                }
+                if (cones.put(owner, lightCone(node)) != null) {
+                    throw new IllegalArgumentException("two light cones are worn by character " + owner);
+                }
+            } catch (RuntimeException malformed) {
+                throw new IllegalArgumentException("light_cones[" + index + "]: " + malformed.getMessage(), malformed);
+            }
+            index++;
+        }
+
+        List<ArchivedCharacter> characters = new ArrayList<>(characterNodes.size());
+        Set<String> templates = new java.util.LinkedHashSet<>();
+        index = 0;
+        for (JsonNode node : characterNodes) {
+            try {
+                ArchivedCharacter character = character(node, cones.get(id(node)));
+                if (!templates.add(Integer.toString(character.cid()))) {
+                    throw new IllegalArgumentException("character template " + character.cid() + " appears twice");
+                }
+                characters.add(character);
+            } catch (RuntimeException malformed) {
+                throw new IllegalArgumentException("characters[" + index + "]: " + malformed.getMessage(), malformed);
+            }
+            index++;
+        }
+
+        List<ArchivedRelic> relics = new ArrayList<>(relicNodes.size());
+        index = 0;
+        for (JsonNode node : relicNodes) {
+            try {
+                RelicRequest request = relic(node);
+                String owner = owner(node, "location");
+                Integer ownerCid = owner == null ? null : parseInteger(owner, "location");
+                if (ownerCid != null && !templates.contains(Integer.toString(ownerCid))) {
+                    throw new IllegalArgumentException("relic owner " + ownerCid
+                            + " is not among the archived characters");
+                }
+                relics.add(new ArchivedRelic(request, ownerCid));
+            } catch (RuntimeException malformed) {
+                throw new IllegalArgumentException("relics[" + index + "]: " + malformed.getMessage(), malformed);
+            }
+            index++;
+        }
+        return new ArchivedAccount(List.copyOf(characters), List.copyOf(relics));
+    }
+
+    private static boolean root(JsonNode archive) {
+        if (archive == null || !archive.isObject()) {
+            return false;
+        }
+        String source = text(archive, "source");
+        if (source != null && !source.isBlank() && !source.equals("reliquary_archiver")) {
+            throw new IllegalArgumentException("unsupported archive source: " + source);
+        }
+        return true;
+    }
+
+    private static WeaponRequest lightCone(JsonNode node) {
+        int id = parseInteger(requiredText(node, "id"), "id");
+        int level = integer(node, "level");
+        int ascension = integer(node, "ascension");
+        int superimposition = integer(node, "superimposition");
+        if (!Constant.WEAPONS.containsKey(id)) {
+            throw new IllegalArgumentException("unknown light cone id " + id);
+        }
+        return new WeaponRequest(id, level, ascension > 0, superimposition);
+    }
+
+    private static ArchivedCharacter character(JsonNode node, WeaponRequest weapon) {
+        if (node == null || !node.isObject()) {
+            throw new IllegalArgumentException("the character entry is not an object");
+        }
+        int cid = parseInteger(requiredText(node, "id"), "id");
+        int level = integer(node, "level");
+        int eidolon = integer(node, "eidolon");
+        JsonNode skills = node.get("skills");
+        if (skills == null || !skills.isObject()) {
+            throw new IllegalArgumentException("skills is missing or not an object");
+        }
+        Map<String, Integer> levels = new LinkedHashMap<>();
+        for (Map.Entry<String, String> mapping : SKILLS.entrySet()) {
+            JsonNode value = skills.get(mapping.getKey());
+            if (value != null) {
+                if (!value.isNumber()) {
+                    throw new IllegalArgumentException("skill " + mapping.getKey() + " level is not a number");
+                }
+                levels.put(mapping.getValue(), value.asInt());
+            }
+        }
+        Loadouts.levelsOf(levels);
+        JsonNode affinitive = node.get("affinitive_eidolons");
+        boolean exRank = affinitive != null && !affinitive.isNull()
+                && (!affinitive.isArray() || affinitive.size() > 0);
+        if (exRank && !ExRanks.exists(cid)) {
+            throw new IllegalArgumentException("character " + cid + " has an EX rank the engine does not offer");
+        }
+        new com.laosun.core.BattleSession.Loadout(cid, level, null, List.of(), exRank, eidolon);
+        return new ArchivedCharacter(cid, level, eidolon, exRank, Map.copyOf(levels), weapon);
     }
 
     private static RelicRequest relic(JsonNode entry) {
@@ -209,5 +356,34 @@ final class ReliquaryArchive {
     private static String text(JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
         return value == null || value.isNull() ? null : value.asString();
+    }
+
+    private static String requiredText(JsonNode node, String field) {
+        String value = text(node, field);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " is missing");
+        }
+        return value;
+    }
+
+    private static String id(JsonNode node) {
+        return node == null || !node.isObject() ? null : requiredText(node, "id");
+    }
+
+    private static String owner(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        String owner = value.asString();
+        return owner == null || owner.isBlank() ? null : owner;
+    }
+
+    private static int parseInteger(String text, String field) {
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException invalid) {
+            throw new IllegalArgumentException(field + " is not an integer: " + text);
+        }
     }
 }

@@ -312,6 +312,20 @@ public class BattleController {
         return runtime.importRelics(ReliquaryArchive.relics(archive), mode);
     }
 
+    /**
+     * Imports the archive's characters as independent copies, with their light cones, skills, Eidolons, EX
+     * ranks and the relics worn by each. {@code overwrite} replaces the roster and library; {@code append}
+     * adds every copy beside the existing ones.
+     *
+     * @param mode    {@code overwrite} or {@code append}
+     * @param archive the parsed reliquary-archiver export
+     * @return the screen afterwards
+     */
+    @PostMapping("/archive/import")
+    public Snapshot importArchive(@RequestParam(name = "mode") String mode, @RequestBody JsonNode archive) {
+        return runtime.importAccount(ReliquaryArchive.account(archive), mode);
+    }
+
     /** Builds one saved relic with the engine, even while it is unequipped or worn by another member. */
     @GetMapping("/relics/{id}/preview")
     public RelicPreview relicPreview(@PathVariable int id) {

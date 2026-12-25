@@ -596,6 +596,98 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
+     * Imports archived characters together with their equipped light cones and relics. In overwrite mode the
+     * whole existing roster and relic library are replaced; the previous party is mapped to the imported copies
+     * of the same templates where they exist. In append mode every imported character and piece is added beside
+     * the existing ones. The imported copies start outside the party unless the overwrite mapping puts them in it.
+     *
+     * @param archive characters, light cones and relics parsed from one reliquary-archiver export
+     * @param mode    {@code overwrite} or {@code append}
+     * @return the screen afterwards
+     */
+    public Snapshot importAccount(ReliquaryArchive.ArchivedAccount archive, String mode) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            boolean overwrite;
+            if ("overwrite".equalsIgnoreCase(mode)) {
+                overwrite = true;
+            } else if ("append".equalsIgnoreCase(mode)) {
+                overwrite = false;
+            } else {
+                throw new IllegalArgumentException("the archive import mode must be overwrite or append");
+            }
+            if (archive == null) {
+                throw new IllegalArgumentException("the archive import has no data");
+            }
+            long afterCharacters = (long) nextCharacterId + archive.characters().size();
+            long afterRelics = (long) nextRelicId + archive.relics().size();
+            if (nextCharacterId < 1 || afterCharacters > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("the character roster cannot allocate enough ids for this import");
+            }
+            if (nextRelicId < 1 || afterRelics > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("the relic library cannot allocate enough ids for this import");
+            }
+
+            List<StoredCharacter> importedCharacters = new ArrayList<>(archive.characters().size());
+            Map<Integer, Integer> copiesByTemplate = new LinkedHashMap<>();
+            int characterCursor = nextCharacterId;
+            for (ReliquaryArchive.ArchivedCharacter entry : archive.characters()) {
+                rosterChoice(entry.cid());
+                Loadouts.levelsOf(entry.skillLevels());
+                if (entry.exRank() && !ExRanks.exists(entry.cid())) {
+                    throw new IllegalArgumentException("character " + entry.cid()
+                            + " has no 奇缘星魂 to equip");
+                }
+                new BattleSession.Loadout(entry.cid(), entry.level(), null, List.of(), entry.exRank(),
+                        entry.eidolonRank());
+                int id = characterCursor++;
+                copiesByTemplate.put(entry.cid(), id);
+                importedCharacters.add(new StoredCharacter(id, entry.cid(), entry.level(), entry.weapon(),
+                        entry.skillLevels(), entry.exRank(), entry.eidolonRank(), true));
+            }
+
+            List<RelicLibraryItemView> importedRelics = new ArrayList<>(archive.relics().size());
+            Set<String> wornSlots = new LinkedHashSet<>();
+            int relicCursor = nextRelicId;
+            for (ReliquaryArchive.ArchivedRelic entry : archive.relics()) {
+                Loadouts.checkRelic(entry.request(), false);
+                Integer equippedBy = entry.ownerCid() == null ? null : copiesByTemplate.get(entry.ownerCid());
+                if (entry.ownerCid() != null && equippedBy == null) {
+                    throw new IllegalArgumentException("relic owner " + entry.ownerCid()
+                            + " is not among the imported characters");
+                }
+                if (equippedBy != null && !wornSlots.add(equippedBy + "|" + entry.request().slot())) {
+                    throw new IllegalArgumentException("two imported relics claim the same slot on one character");
+                }
+                importedRelics.add(RelicLibrary.view(relicCursor++, entry.request(), equippedBy));
+            }
+
+            List<StoredCharacter> nextCharacters = new ArrayList<>(overwrite ? List.of() : characters);
+            nextCharacters.addAll(importedCharacters);
+            List<Integer> nextParty;
+            if (overwrite) {
+                List<Integer> previousTemplates = party.stream().map(id -> character(id).cid()).toList();
+                nextParty = previousTemplates.stream().map(copiesByTemplate::get)
+                        .filter(Objects::nonNull).toList();
+            } else {
+                nextParty = party;
+            }
+            List<RelicLibraryItemView> nextLibrary = new ArrayList<>(overwrite ? List.of() : relicLibrary);
+            nextLibrary.addAll(importedRelics);
+
+            characters = List.copyOf(nextCharacters);
+            party = List.copyOf(nextParty);
+            relicLibrary = List.copyOf(nextLibrary);
+            nextCharacterId = characterCursor;
+            nextRelicId = relicCursor;
+            settleEntry();
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
      * Puts one saved relic on one created character. The target is named by its own id, so two copies of the
      * same template wear their relics independently. The character need not be in the party. One library piece
      * can be worn by only one character; equipping another piece in the same slot clears the replaced piece's
