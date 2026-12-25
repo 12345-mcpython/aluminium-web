@@ -946,6 +946,7 @@ const starOptions = (relic) => {
 }
 
 const levelMax = (relic) => {
+  if (unboundedRelics.value) return 99
   const part = partOf(relic.setId, relic.slot)
   return part && part.maxLevel !== null && part.maxLevel !== undefined ? part.maxLevel : 15
 }
@@ -1057,9 +1058,11 @@ function changeStar(slot, star) {
   requestPreview()
 }
 
-function changeRelicLevel(slot, level) {
+function changeRelicLevel(slot, event) {
   const relic = relicOf(slot)
-  relic.level = clampInt(level, 0, levelMax(relic))
+  relic.level = clampInt(event.target.value, 0, levelMax(relic))
+  // Keep the displayed number in step even when clamping leaves the reactive value unchanged.
+  event.target.value = relic.level
   requestPreview()
 }
 
@@ -1665,9 +1668,12 @@ onUnmounted(() => {
           </label>
           <p class="hint">
             <template v-if="unboundedRelics">
-              已解除：强化次数与词条等级不再受限，引擎自己的「词条等级 ≤ (强化 + 1) × 2」仍然生效。
+              已解除：强化次数、主词条等级与副词条等级不再受限；副词条仍遵守引擎自己的「词条等级 ≤ (强化 +
+              1) × 2」。
             </template>
-            <template v-else>默认按规则：每个遗器最多强化 5 次，词条等级最高 12。</template>
+            <template v-else
+              >默认按规则：每个遗器最多强化 5 次，主词条等级最高 15，副词条等级最高 12。</template
+            >
           </p>
           <div v-for="slot in slotList" :key="slot" class="relic">
             <div class="relic-head">
@@ -1707,13 +1713,13 @@ onUnmounted(() => {
                     {{ star }} 星
                   </option>
                 </select>
-                <label>等级</label>
+                <label>主词条等级</label>
                 <input
                   type="number"
                   min="0"
                   :max="levelMax(relicOf(slot))"
                   :value="relicOf(slot).level"
-                  @change="changeRelicLevel(slot, $event.target.value)"
+                  @change="changeRelicLevel(slot, $event)"
                 />
               </div>
               <div class="field">
