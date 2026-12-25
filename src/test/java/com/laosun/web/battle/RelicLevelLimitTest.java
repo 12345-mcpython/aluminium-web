@@ -29,6 +29,14 @@ public class RelicLevelLimitTest {
     }
 
     @Test
+    public void theUnboundedPreviewHasNoArbitraryLevelCap() {
+        PreviewView raised = EquipmentPreview.of(member(9_999_999), true);
+
+        Assertions.assertEquals(9_999_999, raised.relics().getFirst().level(),
+                "lifting the cap leaves no smaller ceiling such as ninety-nine");
+    }
+
+    @Test
     public void theUnboundedSettingReachesTheBattleBuiltFromAnOverlevelledRelic() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
