@@ -968,10 +968,15 @@ const subOptions = (relic, index) => {
 
 const relicOf = (slot) => (draft.value ? draft.value.relics[slot] : null)
 
-// The game's own limits on a sub-attribute: at most five promotions and level twelve. The switch lifts them,
-// and the engine's own rule (level <= (promote + 1) * 2) applies either way.
+// The game's own limits on a relic's sub-attributes: five promotions shared by the whole piece, and level twelve
+// at most. The switch lifts them, while the engine's own rule (level <= (promote + 1) * 2) applies either way.
+const MAX_RELIC_PROMOTE = 5
 const unboundedRelics = computed(() => Boolean(snap.value && snap.value.unboundedRelics))
-const promoteMax = () => (unboundedRelics.value ? 99 : 5)
+const promoteUsed = (relic) => relic.subs.reduce((sum, sub) => sum + sub.promoteLevel, 0)
+const promoteMax = (relic, index) =>
+  unboundedRelics.value
+    ? 99
+    : Math.max(0, MAX_RELIC_PROMOTE - promoteUsed(relic) + relic.subs[index].promoteLevel)
 const levelCap = (promote) =>
   unboundedRelics.value ? (promote + 1) * 2 : Math.min(12, (promote + 1) * 2)
 
@@ -991,8 +996,14 @@ function clampRelic(relic) {
     seen.push(sub.type)
     return true
   })
+  let remaining = MAX_RELIC_PROMOTE
   for (const sub of relic.subs) {
-    sub.promoteLevel = clampInt(sub.promoteLevel, 0, promoteMax())
+    sub.promoteLevel = clampInt(
+      sub.promoteLevel,
+      0,
+      unboundedRelics.value ? 99 : Math.min(MAX_RELIC_PROMOTE, remaining)
+    )
+    remaining -= sub.promoteLevel
     sub.attributeLevel = clampInt(sub.attributeLevel, 0, levelCap(sub.promoteLevel))
   }
 }
@@ -1079,10 +1090,14 @@ function changeSubType(slot, index, type) {
   requestPreview()
 }
 
-function changeSubPromote(slot, index, value) {
-  const sub = relicOf(slot).subs[index]
-  sub.promoteLevel = clampInt(value, 0, promoteMax())
+function changeSubPromote(slot, index, event) {
+  const relic = relicOf(slot)
+  const sub = relic.subs[index]
+  sub.promoteLevel = clampInt(event.target.value, 0, promoteMax(relic, index))
   sub.attributeLevel = clampInt(sub.attributeLevel, 0, levelCap(sub.promoteLevel))
+  // A clamped value can equal the previous state, in which case Vue has no reactive change to render.
+  // Put the clamped number back so the field never keeps showing a budget the relic does not have.
+  event.target.value = sub.promoteLevel
   requestPreview()
 }
 
@@ -1652,7 +1667,7 @@ onUnmounted(() => {
             <template v-if="unboundedRelics">
               已解除：强化次数与词条等级不再受限，引擎自己的「词条等级 ≤ (强化 + 1) × 2」仍然生效。
             </template>
-            <template v-else>默认按规则：每条副词条最多强化 5 次，词条等级最高 12。</template>
+            <template v-else>默认按规则：每个遗器最多强化 5 次，词条等级最高 12。</template>
           </p>
           <div v-for="slot in slotList" :key="slot" class="relic">
             <div class="relic-head">
@@ -1665,6 +1680,9 @@ onUnmounted(() => {
                 {{ slotName(slot) }}
               </label>
               <span v-if="relicOf(slot)" class="hint">{{ setName(relicOf(slot).setId) }}</span>
+              <span v-if="relicOf(slot)" class="hint"
+                >强化 {{ promoteUsed(relicOf(slot)) }} / {{ unboundedRelics ? '不限' : MAX_RELIC_PROMOTE }}</span
+              >
             </div>
             <div v-if="relicOf(slot)" class="relic-body">
               <div class="field">
@@ -1727,9 +1745,9 @@ onUnmounted(() => {
                     <input
                       type="number"
                       min="0"
-                      :max="promoteMax()"
+                      :max="promoteMax(relicOf(slot), i)"
                       :value="sub.promoteLevel"
-                      @change="changeSubPromote(slot, i, $event.target.value)"
+                      @change="changeSubPromote(slot, i, $event)"
                     />
                   </label>
                   <label>
