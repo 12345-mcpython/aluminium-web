@@ -41,7 +41,7 @@ public class BattleStatePersistenceTest {
                     new LoadoutRequest(1204, 80, new WeaponRequest(20000, 70, true, 2),
                             List.of(new RelicRequest(101, "HEAD", 5, 16, "HEALTH",
                                     List.of(new SubRequest("CRIT_CHANCE", 1, 4)))),
-                            Map.of("COMMON", 2), true),
+                            Map.of("COMMON", 2), true, 4),
                     new LoadoutRequest(1002, 80, null, List.of(), Map.of("COMMON", 3), false)));
             first.levels(Map.of(1204, Map.of("SKILL", 2)));
             first.technique(1204);
@@ -67,6 +67,7 @@ public class BattleStatePersistenceTest {
                     .filter(technique -> technique.cid() == 1204)
                     .findFirst().orElseThrow().on());
             Assertions.assertTrue(restored.loadouts().getFirst().exRank());
+            Assertions.assertEquals(4, restored.loadouts().getFirst().eidolonRank());
             Assertions.assertEquals(16, restored.loadouts().getFirst().relics().getFirst().level());
             Assertions.assertEquals(20000, restored.loadouts().getFirst().weaponId());
             Assertions.assertEquals(2, restored.loadouts().getFirst().weaponRank());
@@ -113,6 +114,28 @@ public class BattleStatePersistenceTest {
                     "a successful change writes a fresh valid file over the broken one");
         } finally {
             next.destroy();
+        }
+    }
+
+    @Test
+    public void aSavedLoadoutFromBeforeEidolonsStillLoadsWithNoneActive(@TempDir Path directory)
+            throws Exception {
+        Path file = directory.resolve("web-state.json");
+        Files.writeString(file, """
+                {"version":1,"loadouts":[{"cid":1204,"level":80,"weapon":null,"relics":[],
+                "skillLevels":{},"exRank":true}],"techniques":[],"entrant":null,
+                "entryMethod":"TECHNIQUE","enemyLevel":90,"stageId":null,"unboundedRelics":false}
+                """);
+        BattleRuntime runtime = new BattleRuntime(new EventStream(), new BattleStateStore(file));
+        try {
+            Views.Snapshot restored = runtime.state();
+            Assertions.assertEquals(List.of(1204), restored.partyIds());
+            Assertions.assertEquals(0, restored.loadouts().getFirst().eidolonRank(),
+                    "a missing ordinary Eidolon field means no Eidolons, not a lost saved setting");
+            Assertions.assertTrue(restored.loadouts().getFirst().exRank(),
+                    "the separate EX rank in the older file is kept");
+        } finally {
+            runtime.destroy();
         }
     }
 }
