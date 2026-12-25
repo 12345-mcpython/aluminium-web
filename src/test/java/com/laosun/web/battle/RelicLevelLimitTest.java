@@ -1,0 +1,73 @@
+package com.laosun.web.battle;
+
+import com.laosun.web.battle.Views.LoadoutRequest;
+import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RelicRequest;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+/**
+ * The unbounded switch lifts a relic's main-attribute level in both the preview and the battle it arms.
+ */
+public class RelicLevelLimitTest {
+
+    @Test
+    public void thePreviewAcceptsAnOverlevelledMainAttributeOnlyWhenUnbounded() {
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> EquipmentPreview.of(member(16), false),
+                "the default preview still enforces the relic's level cap");
+
+        PreviewView raised = EquipmentPreview.of(member(16), true);
+        PreviewView capped = EquipmentPreview.of(member(15), true);
+
+        Assertions.assertEquals(16, raised.relics().getFirst().level());
+        Assertions.assertTrue(raised.relics().getFirst().main().value()
+                        > capped.relics().getFirst().main().value(),
+                "the preview's main attribute value follows the raised relic level");
+    }
+
+    @Test
+    public void theUnboundedSettingReachesTheBattleBuiltFromAnOverlevelledRelic() {
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            runtime.open();
+            runtime.party(List.of(1204), List.of());
+            runtime.settings(null, true);
+            runtime.loadouts(List.of(member(16)));
+
+            Views.Snapshot started = runtime.start();
+
+            Assertions.assertEquals("RUNNING", started.phase());
+            Assertions.assertEquals(16,
+                    started.loadouts().getFirst().relics().getFirst().level(),
+                    "the started battle keeps the raised main-attribute level");
+        } finally {
+            runtime.destroy();
+        }
+    }
+
+    @Test
+    public void aBoundedBattleStillRefusesAnOverlevelledRelic() {
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            runtime.open();
+            runtime.party(List.of(1204), List.of());
+            runtime.loadouts(List.of(member(16)));
+
+            IllegalArgumentException refused = Assertions.assertThrows(IllegalArgumentException.class,
+                    runtime::start);
+            Assertions.assertTrue(refused.getMessage().contains("a relic level must be 0-15"),
+                    "the default setting refuses the level when the battle is built: " + refused.getMessage());
+        } finally {
+            runtime.destroy();
+        }
+    }
+
+    private static LoadoutRequest member(int relicLevel) {
+        return new LoadoutRequest(1204, 80, null,
+                List.of(new RelicRequest(101, "HEAD", 5, relicLevel, "HEALTH", List.of())),
+                null, false);
+    }
+}
