@@ -1104,6 +1104,18 @@ button small {
   gap: 10px;
 }
 
+/* The relic screen owns the full width: rules and set effects span both columns while the six relic
+   slots auto-place into a 2 x 3 grid. */
+.gear-col.wide {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.gear-col.wide > :not(.relic) {
+  grid-column: 1 / -1;
+}
+
 .relic-rules {
   display: inline-flex;
   align-items: center;
@@ -1249,6 +1261,12 @@ button small {
 
 @media (max-width: 900px) {
   .gear-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .gear-col.wide {
     grid-template-columns: 1fr;
   }
 }
