@@ -37,12 +37,13 @@ public class BattleStatePersistenceTest {
             first.open();
             first.party(List.of(1204, 1002), List.of(1204, 1002));
             first.settings(enemyLevel, true);
+            first.addRelic(new RelicRequest(101, "HEAD", 5, 16, "HEALTH",
+                    List.of(new SubRequest("CRIT_CHANCE", 1, 4))));
+            first.equipRelic(1, 1204);
             first.loadouts(List.of(
                     new LoadoutRequest(1204, 80, new WeaponRequest(20000, 70, true, 2),
-                            List.of(new RelicRequest(101, "HEAD", 5, 16, "HEALTH",
-                                    List.of(new SubRequest("CRIT_CHANCE", 1, 4)))),
                             Map.of("COMMON", 2), true, 4),
-                    new LoadoutRequest(1002, 80, null, List.of(), Map.of("COMMON", 3), false)));
+                    new LoadoutRequest(1002, 80, null, Map.of("COMMON", 3), false, 0)));
             first.levels(Map.of(1204, Map.of("SKILL", 2)));
             first.technique(1204);
             first.entrant(1002, "MAP_ATTACK");
@@ -68,7 +69,10 @@ public class BattleStatePersistenceTest {
                     .findFirst().orElseThrow().on());
             Assertions.assertTrue(restored.loadouts().getFirst().exRank());
             Assertions.assertEquals(4, restored.loadouts().getFirst().eidolonRank());
-            Assertions.assertEquals(16, restored.loadouts().getFirst().relics().getFirst().level());
+            Assertions.assertEquals(List.of(1), restored.loadouts().getFirst().relicIds());
+            Assertions.assertEquals(16, restored.relicLibrary().getFirst().level());
+            Assertions.assertEquals(1204, restored.relicLibrary().getFirst().equippedBy());
+            Assertions.assertTrue(restored.loadouts().getLast().relicIds().isEmpty());
             Assertions.assertEquals(20000, restored.loadouts().getFirst().weaponId());
             Assertions.assertEquals(2, restored.loadouts().getFirst().weaponRank());
             Assertions.assertEquals(Map.of("SKILL", 2), restored.loadouts().getFirst().skillLevels());
@@ -118,24 +122,24 @@ public class BattleStatePersistenceTest {
     }
 
     @Test
-    public void aSavedLoadoutFromBeforeEidolonsStillLoadsWithNoneActive(@TempDir Path directory)
+    public void anOldSavedShapeIsNotLoaded(@TempDir Path directory)
             throws Exception {
         Path file = directory.resolve("web-state.json");
         Files.writeString(file, """
-                {"version":1,"loadouts":[{"cid":1204,"level":80,"weapon":null,"relics":[],
-                "skillLevels":{},"exRank":true}],"techniques":[],"entrant":null,
-                "entryMethod":"TECHNIQUE","enemyLevel":90,"stageId":null,"unboundedRelics":false}
+                {"version":1,"loadouts":[{"cid":1204,"level":80,"weapon":null,
+                "skillLevels":{},"exRank":true,"eidolonRank":0}],"techniques":[],
+                "entrant":null,"entryMethod":"TECHNIQUE","enemyLevel":90,"stageId":null,
+                "unboundedRelics":false,"relicLibrary":[],"nextRelicId":1}
                 """);
         BattleRuntime runtime = new BattleRuntime(new EventStream(), new BattleStateStore(file));
         try {
             Views.Snapshot restored = runtime.state();
-            Assertions.assertEquals(List.of(1204), restored.partyIds());
-            Assertions.assertEquals(0, restored.loadouts().getFirst().eidolonRank(),
-                    "a missing ordinary Eidolon field means no Eidolons, not a lost saved setting");
-            Assertions.assertTrue(restored.loadouts().getFirst().exRank(),
-                    "the separate EX rank in the older file is kept");
+            Assertions.assertNotEquals(List.of(1204), restored.partyIds(),
+                    "the previous saved shape is not migrated or loaded");
             Assertions.assertTrue(restored.relicLibrary().isEmpty(),
-                    "an older file without library fields starts with an empty relic library");
+                    "the rejected file cannot bring its old presets into the library");
+            Assertions.assertTrue(restored.loadouts().stream()
+                    .allMatch(member -> member.relicIds().isEmpty()));
         } finally {
             runtime.destroy();
         }

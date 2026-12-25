@@ -3,54 +3,60 @@ package com.laosun.web.battle;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicRequest;
+import com.laosun.web.battle.Views.Snapshot;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 /**
- * The unbounded switch lifts a relic's main-attribute level in both the preview and the battle it arms.
+ * The unbounded switch lifts a relic's main-attribute level in both the preview and the battle armed from library
+ * equipment.
  */
 public class RelicLevelLimitTest {
 
+    private static final LoadoutRequest BARE = new LoadoutRequest(1204, 80, null, Map.of(), false, 0);
+
     @Test
     public void thePreviewAcceptsAnOverlevelledMainAttributeOnlyWhenUnbounded() {
+        RelicRequest raised = relic(16);
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> EquipmentPreview.of(member(16), false),
+                () -> EquipmentPreview.of(BARE, List.of(raised), false),
                 "the default preview still enforces the relic's level cap");
 
-        PreviewView raised = EquipmentPreview.of(member(16), true);
-        PreviewView capped = EquipmentPreview.of(member(15), true);
+        PreviewView high = EquipmentPreview.of(BARE, List.of(raised), true);
+        PreviewView capped = EquipmentPreview.of(BARE, List.of(relic(15)), true);
 
-        Assertions.assertEquals(16, raised.relics().getFirst().level());
-        Assertions.assertTrue(raised.relics().getFirst().main().value()
-                        > capped.relics().getFirst().main().value(),
+        Assertions.assertEquals(16, high.relics().getFirst().level());
+        Assertions.assertTrue(high.relics().getFirst().main().value() > capped.relics().getFirst().main().value(),
                 "the preview's main attribute value follows the raised relic level");
     }
 
     @Test
     public void theUnboundedPreviewHasNoArbitraryLevelCap() {
-        PreviewView raised = EquipmentPreview.of(member(9_999_999), true);
+        PreviewView raised = EquipmentPreview.of(BARE, List.of(relic(9_999_999)), true);
 
         Assertions.assertEquals(9_999_999, raised.relics().getFirst().level(),
                 "lifting the cap leaves no smaller ceiling such as ninety-nine");
     }
 
     @Test
-    public void theUnboundedSettingReachesTheBattleBuiltFromAnOverlevelledRelic() {
+    public void theUnboundedSettingReachesTheBattleBuiltFromAnOverlevelledLibraryRelic() {
         BattleRuntime runtime = new BattleRuntime(new EventStream());
         try {
             runtime.open();
             runtime.party(List.of(1204), List.of());
             runtime.settings(null, true);
-            runtime.loadouts(List.of(member(16)));
+            runtime.addRelic(relic(16));
+            runtime.equipRelic(1, 1204);
 
             Views.Snapshot started = runtime.start();
 
             Assertions.assertEquals("RUNNING", started.phase());
-            Assertions.assertEquals(16,
-                    started.loadouts().getFirst().relics().getFirst().level(),
-                    "the started battle keeps the raised main-attribute level");
+            Assertions.assertEquals(List.of(1), started.loadouts().getFirst().relicIds());
+            Assertions.assertEquals(16, started.relicLibrary().getFirst().level(),
+                    "the started battle keeps the raised main-attribute level from its backpack item");
         } finally {
             runtime.destroy();
         }
@@ -62,7 +68,10 @@ public class RelicLevelLimitTest {
         try {
             runtime.open();
             runtime.party(List.of(1204), List.of());
-            runtime.loadouts(List.of(member(16)));
+            runtime.settings(null, true);
+            runtime.addRelic(relic(16));
+            runtime.equipRelic(1, 1204);
+            runtime.settings(null, false);
 
             IllegalArgumentException refused = Assertions.assertThrows(IllegalArgumentException.class,
                     runtime::start);
@@ -73,9 +82,7 @@ public class RelicLevelLimitTest {
         }
     }
 
-    private static LoadoutRequest member(int relicLevel) {
-        return new LoadoutRequest(1204, 80, null,
-                List.of(new RelicRequest(101, "HEAD", 5, relicLevel, "HEALTH", List.of())),
-                null, false);
+    private static RelicRequest relic(int relicLevel) {
+        return new RelicRequest(101, "HEAD", 5, relicLevel, "HEALTH", List.of());
     }
 }

@@ -1,65 +1,96 @@
 package com.laosun.web.battle;
 
-import com.laosun.core.BattleSession;
+import com.laosun.web.battle.Views.AffixView;
 import com.laosun.web.battle.Views.LoadoutRequest;
+import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.SubRequest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * The five sub-attribute promotions are one budget for the whole relic, not five separate allowances for each line.
- * Separate relics keep separate budgets, and the unbounded setting still lifts the limit.
+ * Separate relics keep separate budgets, and the unbounded setting still lifts the limit. Every case enters through
+ * the saved-relic library, the only route a relic can now take.
  */
 public class RelicPromotionLimitTest {
 
+    private static final LoadoutRequest BARE = new LoadoutRequest(1204, 80, null, Map.of(), false, 0);
+
     @Test
     public void fivePromotionsAreSharedByAllSubAttributesOfARelic() {
-        BattleSession.Loadout loadout = Loadouts.of(
-                member(relic("HEAD", sub("ATK", 3), sub("SPD", 2))), false);
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            runtime.party(List.of(1204), List.of());
+            runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 3), sub("SPEED", 2)));
+            runtime.equipRelic(1, 1204);
 
-        List<BattleSession.SubSpec> subs = loadout.relics().getFirst().subs();
-        Assertions.assertEquals(3, subs.get(0).promoteLevel());
-        Assertions.assertEquals(2, subs.get(1).promoteLevel());
+            PreviewView preview = runtime.preview(BARE);
+            List<AffixView> subs = preview.relics().getFirst().subs();
+            Assertions.assertEquals(3, subs.get(0).promoteLevel());
+            Assertions.assertEquals(2, subs.get(1).promoteLevel());
+        } finally {
+            runtime.destroy();
+        }
     }
 
     @Test
     public void aRelicCannotSpendASixthPromotionAcrossItsSubAttributes() {
-        IllegalArgumentException refused = Assertions.assertThrows(IllegalArgumentException.class,
-                () -> Loadouts.of(member(relic("HEAD", sub("ATK", 3), sub("SPD", 3))), false));
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            IllegalArgumentException refused = Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 3), sub("SPEED", 3))));
 
-        Assertions.assertTrue(refused.getMessage().contains("a relic can be promoted at most 5 times"),
-                "the refusal names the per-relic promotion budget: " + refused.getMessage());
+            Assertions.assertTrue(refused.getMessage().contains("a relic can be promoted at most 5 times"),
+                    "the refusal names the per-relic promotion budget: " + refused.getMessage());
+            Assertions.assertTrue(runtime.relics().isEmpty(), "the refused relic is not saved");
+        } finally {
+            runtime.destroy();
+        }
     }
 
     @Test
     public void separateRelicsKeepSeparateFivePromotionBudgets() {
-        BattleSession.Loadout loadout = Loadouts.of(
-                member(relic("HEAD", sub("ATK", 5)), relic("HAND", sub("ATK", 5))), false);
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            runtime.party(List.of(1204), List.of());
+            runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 5)));
+            runtime.addRelic(relic("HAND", sub("SPEED", 5)));
+            runtime.equipRelic(1, 1204);
+            runtime.equipRelic(2, 1204);
 
-        Assertions.assertEquals(2, loadout.relics().size());
-        Assertions.assertEquals(5, loadout.relics().get(0).subs().getFirst().promoteLevel());
-        Assertions.assertEquals(5, loadout.relics().get(1).subs().getFirst().promoteLevel());
+            PreviewView preview = runtime.preview(BARE);
+            Assertions.assertEquals(2, preview.relics().size());
+            Assertions.assertEquals(5, preview.relics().get(0).subs().getFirst().promoteLevel());
+            Assertions.assertEquals(5, preview.relics().get(1).subs().getFirst().promoteLevel());
+        } finally {
+            runtime.destroy();
+        }
     }
 
     @Test
     public void unboundedRelicsLiftThePerRelicTotal() {
-        BattleSession.Loadout loadout = Loadouts.of(
-                member(relic("HEAD", sub("ATK", 6), sub("SPD", 6))), true);
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            runtime.party(List.of(1204), List.of());
+            runtime.settings(null, true);
+            runtime.addRelic(relic("HEAD", sub("CRIT_CHANCE", 6), sub("SPEED", 6)));
+            runtime.equipRelic(1, 1204);
 
-        List<BattleSession.SubSpec> subs = loadout.relics().getFirst().subs();
-        Assertions.assertEquals(6, subs.get(0).promoteLevel());
-        Assertions.assertEquals(6, subs.get(1).promoteLevel());
-    }
-
-    private static LoadoutRequest member(RelicRequest... relics) {
-        return new LoadoutRequest(1002, 80, null, List.of(relics), null, false);
+            List<AffixView> subs = runtime.preview(BARE).relics().getFirst().subs();
+            Assertions.assertEquals(6, subs.get(0).promoteLevel());
+            Assertions.assertEquals(6, subs.get(1).promoteLevel());
+        } finally {
+            runtime.destroy();
+        }
     }
 
     private static RelicRequest relic(String slot, SubRequest... subs) {
-        return new RelicRequest(0, slot, 5, 15, "HP", List.of(subs));
+        return new RelicRequest(101, slot, 5, 15, slot.equals("HEAD") ? "HEALTH" : "ATTACK",
+                List.of(subs));
     }
 
     private static SubRequest sub(String type, int promoteLevel) {
