@@ -40,6 +40,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.Map;
@@ -296,6 +297,19 @@ public class BattleController {
     @DeleteMapping("/relics/{id}")
     public Snapshot deleteRelic(@PathVariable int id) {
         return runtime.deleteRelic(id);
+    }
+
+    /**
+     * Imports every relic from a reliquary-archiver export. The body is the archive JSON itself (or its bare
+     * {@code relics} array); the query parameter chooses whether existing pieces are overwritten or kept.
+     *
+     * @param mode    {@code overwrite} or {@code append}
+     * @param archive the parsed reliquary-archiver export
+     * @return the screen afterwards
+     */
+    @PostMapping("/relics/import")
+    public Snapshot importRelics(@RequestParam(name = "mode") String mode, @RequestBody JsonNode archive) {
+        return runtime.importRelics(ReliquaryArchive.relics(archive), mode);
     }
 
     /** Builds one saved relic with the engine, even while it is unequipped or worn by another member. */

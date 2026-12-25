@@ -549,6 +549,53 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
+     * Imports relic pieces converted from a reliquary-archiver export. The whole batch is validated before any
+     * id is allocated or any library entry changes. Imported pieces start unequipped.
+     *
+     * @param requests the converted pieces, in archive order
+     * @param mode     {@code overwrite} to replace the whole library, or {@code append} to keep every existing
+     *                 piece and add the imported pieces beside them, even when they describe the same roll
+     * @return the screen afterwards
+     */
+    public Snapshot importRelics(List<RelicRequest> requests, String mode) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            boolean overwrite;
+            if ("overwrite".equalsIgnoreCase(mode)) {
+                overwrite = true;
+            } else if ("append".equalsIgnoreCase(mode)) {
+                overwrite = false;
+            } else {
+                throw new IllegalArgumentException("the relic import mode must be overwrite or append");
+            }
+            if (requests == null) {
+                throw new IllegalArgumentException("the relic import has no pieces");
+            }
+            long afterIds = (long) nextRelicId + requests.size();
+            if (nextRelicId < 1 || afterIds > Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("the relic library cannot allocate enough ids for this import");
+            }
+            List<RelicLibraryItemView> imported = new ArrayList<>(requests.size());
+            int cursor = nextRelicId;
+            for (RelicRequest request : requests) {
+                Loadouts.checkRelic(request, false);
+                imported.add(RelicLibrary.view(cursor++, request, null));
+            }
+            List<RelicLibraryItemView> next = overwrite
+                    ? new ArrayList<>(imported)
+                    : new ArrayList<>(relicLibrary);
+            if (!overwrite) {
+                next.addAll(imported);
+            }
+            relicLibrary = List.copyOf(next);
+            nextRelicId = cursor;
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
      * Puts one saved relic on one created character. The target is named by its own id, so two copies of the
      * same template wear their relics independently. The character need not be in the party. One library piece
      * can be worn by only one character; equipping another piece in the same slot clears the replaced piece's
