@@ -1133,6 +1133,7 @@ const skillCid = ref(0)
 const skillError = ref('')
 const skillBusy = ref(false)
 const skillApplied = ref(false)
+const skillStale = ref(false)
 const partyMembers = gearMembers
 // What this screen is about to build each member at, by cid: the level per slot and how high that slot may go.
 // It starts from what the fight on screen was built with, so opening the screen never silently changes a level.
@@ -1144,12 +1145,15 @@ const draftLevels = (cid) => {
   return one ? one.levels : {}
 }
 
+const shownSkillLevel = (skill) => draftLevels(skillCid.value)[skill.slot] ?? skill.level
+
 async function openSkills() {
   error.value = ''
   view.value = 'skills'
   skillBook.value = null
   skillError.value = ''
   skillApplied.value = false
+  skillStale.value = false
   skillBusy.value = true
   const members = snap.value.loadouts || []
   try {
@@ -1192,11 +1196,13 @@ async function loadSkills() {
     const answer = await api.skillsPreview(skillCid.value, draftLevels(skillCid.value))
     if (seq === skillSeq) {
       skillBook.value = answer
+      skillStale.value = false
     }
   } catch (refused) {
     if (seq === skillSeq) {
       skillBook.value = null
       skillError.value = refused.message
+      skillStale.value = true
     }
   } finally {
     if (seq === skillSeq) {
@@ -1206,15 +1212,26 @@ async function loadSkills() {
 }
 
 function pickSkillMember(cid) {
+  if (cid === skillCid.value) return
   skillCid.value = cid
+  skillBook.value = null
+  skillStale.value = false
   loadSkills()
 }
 
-function setSkillLevel(slot, value) {
+function setSkillLevel(slot, value, input) {
   const one = skillDrafts.value[skillCid.value]
   if (!one || !(slot in one.levels)) return
-  one.levels[slot] = clampInt(value, 1, one.tops[slot])
-  loadSkills()
+  const level = clampInt(value, 1, one.tops[slot])
+  if (input) input.value = level
+  if (one.levels[slot] === level) return
+  one.levels[slot] = level
+  // Editing stays local; the preview waits for an explicit refresh or applying the levels.
+  skillSeq++
+  skillBusy.value = false
+  skillStale.value = true
+  skillApplied.value = false
+  skillError.value = ''
 }
 
 // A skill's level is fixed when a battle is BUILT, so applying one names the levels the NEXT battle is built
@@ -1225,7 +1242,9 @@ async function applySkills() {
     levels[member.cid] = { ...draftLevels(member.cid) }
   }
   await run(() => api.levels(levels))
+  if (error.value) return
   skillApplied.value = true
+  if (skillStale.value || !skillBook.value) await loadSkills()
 }
 
 const setName = (setId) => {
@@ -1475,6 +1494,9 @@ onUnmounted(() => {
       </div>
 
       <p v-if="skillBusy" class="hint">读取中…</p>
+      <p v-if="skillStale && skillBook && !skillBusy" class="hint">
+        等级已修改，点击「刷新预览」查看新数值。
+      </p>
       <p v-if="skillError" class="error">{{ skillError }}</p>
 
       <template v-if="skillBook">
@@ -1494,8 +1516,8 @@ onUnmounted(() => {
                   type="number"
                   min="1"
                   :max="s.maxLevel"
-                  :value="s.level"
-                  @change="setSkillLevel(s.slot, $event.target.value)"
+                  :value="shownSkillLevel(s)"
+                  @change="setSkillLevel(s.slot, $event.target.value, $event.target)"
                 />
                 <small>/ {{ s.maxLevel }}</small>
               </label>
@@ -1525,6 +1547,7 @@ onUnmounted(() => {
 
       <p v-if="skillApplied" class="hint">已应用，开始战斗时生效。</p>
       <div class="menu-actions">
+        <button :disabled="skillBusy || !skillStale" @click="loadSkills">刷新预览</button>
         <button class="primary" :disabled="busy || !skillBook" @click="applySkills">应用技能等级</button>
         <button @click="view = 'menu'">返回主界面</button>
       </div>
