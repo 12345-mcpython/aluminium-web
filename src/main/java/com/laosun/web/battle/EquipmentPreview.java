@@ -51,17 +51,34 @@ final class EquipmentPreview {
 
         List<RelicPreview> relics = new ArrayList<>();
         for (BattleSession.RelicSpec spec : member.relics()) {
-            Relic relic = BattleSession.relicOf(spec, RelicType.valueOf(spec.slot()), unbounded);
-            List<AffixView> subs = new ArrayList<>();
-            for (Relic.Attribute sub : relic.getSubAttributes()) {
-                subs.add(affix(sub));
-            }
-            relics.add(new RelicPreview(spec.slot(), spec.setId(), spec.star(), spec.level(),
-                    affix(relic.getMainAttribute()), List.copyOf(subs)));
+            relics.add(relicPreview(spec, unbounded));
         }
 
         return new PreviewView(member.cid(), hero.getName(), member.level(), PlainText.stats(hero),
                 weapon(member.weapon()), List.copyOf(relics), effects(member.relics(), unbounded));
+    }
+
+    /**
+     * Builds one saved relic with the engine, independently of whether any character is wearing it. This is the
+     * same single-piece construction the loadout preview uses, so an unequipped piece gets the same numbers as it
+     * would once equipped.
+     *
+     * @param request   the relic's set, slot, star, level, main attribute and sub-attributes
+     * @param unbounded whether relic main-attribute level caps are lifted
+     * @return the engine's main and sub-attribute values
+     */
+    static RelicPreview previewRelic(RelicRequest request, boolean unbounded) {
+        return relicPreview(Loadouts.relicSpec(request), unbounded);
+    }
+
+    private static RelicPreview relicPreview(BattleSession.RelicSpec spec, boolean unbounded) {
+        Relic relic = BattleSession.relicOf(spec, RelicType.valueOf(spec.slot()), unbounded);
+        List<AffixView> subs = new ArrayList<>();
+        for (Relic.Attribute sub : relic.getSubAttributes()) {
+            subs.add(affix(sub));
+        }
+        return new RelicPreview(spec.slot(), spec.setId(), spec.star(), spec.level(),
+                affix(relic.getMainAttribute()), List.copyOf(subs));
     }
 
     private static WeaponPreview weapon(BattleSession.WeaponSpec spec) {

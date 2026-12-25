@@ -22,6 +22,7 @@ import com.laosun.web.battle.Views.LoadoutView;
 import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
+import com.laosun.web.battle.Views.RelicPreview;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillView;
@@ -572,6 +573,22 @@ public class BattleRuntime implements DisposableBean {
             remember();
             return snapshot();
         }));
+    }
+
+    /**
+     * Builds one saved relic with the engine, whether or not a party member is wearing it. This is read-only:
+     * it does not write the save, alter a loadout, publish a snapshot, or touch the running battle. The current
+     * unbounded-relic switch applies exactly as it does to the character preview.
+     *
+     * @param id the saved relic
+     * @return the engine's main and sub-attribute values for that piece
+     */
+    public RelicPreview relicPreview(int id) {
+        return run(() -> {
+            ensureConfigured();
+            RelicLibraryItemView item = relicLibrary.get(relicIndex(id));
+            return EquipmentPreview.previewRelic(RelicLibrary.request(item), unboundedRelics);
+        });
     }
 
     /**

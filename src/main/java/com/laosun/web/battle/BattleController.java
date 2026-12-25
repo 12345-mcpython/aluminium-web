@@ -14,6 +14,7 @@ import com.laosun.web.battle.Views.OrderRequest;
 import com.laosun.web.battle.Views.PartyRequest;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
+import com.laosun.web.battle.Views.RelicPreview;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.RosterView;
 import com.laosun.web.battle.Views.SettingsRequest;
@@ -264,6 +265,12 @@ public class BattleController {
     @DeleteMapping("/relics/{id}")
     public Snapshot deleteRelic(@PathVariable int id) {
         return runtime.deleteRelic(id);
+    }
+
+    /** Builds one saved relic with the engine, even while it is unequipped or worn by another member. */
+    @GetMapping("/relics/{id}/preview")
+    public RelicPreview relicPreview(@PathVariable int id) {
+        return runtime.relicPreview(id);
     }
 
     /** Equips one saved relic on a party member for the next battle. */
