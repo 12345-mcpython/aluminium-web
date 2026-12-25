@@ -1166,6 +1166,11 @@ button small {
   width: 72px;
 }
 
+/* Unbounded relic levels and promotions can grow long, so these fields get more room. */
+.relic input[type='number'] {
+  width: 112px;
+}
+
 .gear select:focus,
 .gear input:focus {
   outline: none;
@@ -1230,7 +1235,7 @@ button small {
 }
 
 .sub select {
-  min-width: 140px;
+  min-width: 108px;
 }
 
 .value {
