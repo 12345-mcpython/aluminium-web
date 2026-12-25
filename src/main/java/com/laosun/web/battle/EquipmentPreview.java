@@ -45,11 +45,11 @@ final class EquipmentPreview {
      */
     static PreviewView of(LoadoutRequest request, boolean unbounded) {
         BattleSession.Loadout member = Loadouts.of(request, unbounded);
-        Character hero = BattleSession.characterOf(member);
+        Character hero = BattleSession.characterOf(member, unbounded);
 
         List<RelicPreview> relics = new ArrayList<>();
         for (BattleSession.RelicSpec spec : member.relics()) {
-            Relic relic = BattleSession.relicOf(spec, RelicType.valueOf(spec.slot()));
+            Relic relic = BattleSession.relicOf(spec, RelicType.valueOf(spec.slot()), unbounded);
             List<AffixView> subs = new ArrayList<>();
             for (Relic.Attribute sub : relic.getSubAttributes()) {
                 subs.add(affix(sub));
@@ -59,7 +59,7 @@ final class EquipmentPreview {
         }
 
         return new PreviewView(member.cid(), hero.getName(), member.level(), PlainText.stats(hero),
-                weapon(member.weapon()), List.copyOf(relics), effects(member.relics()));
+                weapon(member.weapon()), List.copyOf(relics), effects(member.relics(), unbounded));
     }
 
     private static WeaponPreview weapon(BattleSession.WeaponSpec spec) {
@@ -81,8 +81,8 @@ final class EquipmentPreview {
     /**
      * The set bonuses the worn pieces actually satisfy, counted by the engine's own {@code RelicSuit}.
      */
-    private static List<EffectPreview> effects(List<BattleSession.RelicSpec> specs) {
-        RelicSuit suit = BattleSession.suitOf(specs);
+    private static List<EffectPreview> effects(List<BattleSession.RelicSpec> specs, boolean unbounded) {
+        RelicSuit suit = BattleSession.suitOf(specs, unbounded);
         List<EffectPreview> effects = new ArrayList<>();
         if (suit == null) {
             return effects;

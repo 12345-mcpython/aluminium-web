@@ -196,6 +196,7 @@ public class BattleRuntime implements DisposableBean {
             }
             BattleSession built = new BattleSession();
             try {
+                built.unboundedRelics(unboundedRelics);
                 built.enemyLevel(enemyLevel);
                 built.stage(stageId);
                 built.resetWithLoadouts(loadouts, new LinkedHashSet<>(techniquesOn), skillLevels,
