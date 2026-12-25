@@ -32,28 +32,31 @@ final class Loadouts {
     private Loadouts() {
     }
 
-    static List<BattleSession.Loadout> of(List<LoadoutRequest> requests, boolean unbounded) {
+    /**
+     * Converts the party's non-relic loadout fields, taking the relics already equipped on each character from
+     * the library index. A loadout request itself can no longer carry relic presets.
+     */
+    static List<BattleSession.Loadout> of(List<LoadoutRequest> requests,
+                                          Map<Integer, List<RelicRequest>> relicsByCid, boolean unbounded) {
         List<BattleSession.Loadout> members = new ArrayList<>();
         for (LoadoutRequest request : requests) {
-            members.add(of(request, unbounded));
+            members.add(of(request, relicsByCid.getOrDefault(request.cid(), List.of()), unbounded));
         }
         return members;
     }
 
-    static BattleSession.Loadout of(LoadoutRequest request, boolean unbounded) {
-        checkSubs(request, unbounded);
+    static BattleSession.Loadout of(LoadoutRequest request, List<RelicRequest> relics, boolean unbounded) {
         int level = request.level() == null ? BattleSession.pickedLevel() : request.level();
         WeaponRequest weapon = request.weapon();
         BattleSession.WeaponSpec spec = weapon == null ? null
                 : new BattleSession.WeaponSpec(weapon.id(), weapon.level(), weapon.promoted(), weapon.rank());
-        List<BattleSession.RelicSpec> relics = new ArrayList<>();
-        if (request.relics() != null) {
-            for (RelicRequest relic : request.relics()) {
-                relics.add(relicSpec(relic));
-            }
+        List<BattleSession.RelicSpec> pieces = new ArrayList<>();
+        for (RelicRequest relic : relics == null ? List.<RelicRequest>of() : relics) {
+            checkSubs(relic, unbounded);
+            pieces.add(relicSpec(relic));
         }
         int eidolonRank = request.eidolonRank() == null ? 0 : request.eidolonRank();
-        return new BattleSession.Loadout(request.cid(), level, spec, relics,
+        return new BattleSession.Loadout(request.cid(), level, spec, pieces,
                 Boolean.TRUE.equals(request.exRank()), eidolonRank);
     }
 
@@ -96,19 +99,7 @@ final class Loadouts {
      * never roll. The five promotions are a budget for the whole relic, not a separate allowance for each line.
      * The engine's sub-attribute rule {@code level <= (promote + 1) * 2} (checked in
      * {@link BattleSession#relicOf}) still applies when these are lifted.
-     *
-     * @param request  the member and what it wears
-     * @param unbounded whether the limits are lifted
      */
-    private static void checkSubs(LoadoutRequest request, boolean unbounded) {
-        if (unbounded || request.relics() == null) {
-            return;
-        }
-        for (RelicRequest relic : request.relics()) {
-            checkSubs(relic, unbounded);
-        }
-    }
-
     private static void checkSubs(RelicRequest relic, boolean unbounded) {
         if (unbounded || relic.subs() == null) {
             return;

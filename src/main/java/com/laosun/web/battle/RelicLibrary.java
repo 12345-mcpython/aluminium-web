@@ -45,15 +45,6 @@ final class RelicLibrary {
                 List.copyOf(subs));
     }
 
-    /** Normalises null nested fields read from a hand-edited file. */
-    static RelicLibraryItemView normalized(RelicLibraryItemView item) {
-        if (item == null) {
-            return null;
-        }
-        return new RelicLibraryItemView(item.id(), item.setId(), item.slot(), item.star(), item.level(),
-                item.main(), item.subs() == null ? List.of() : List.copyOf(item.subs()), item.equippedBy());
-    }
-
     static RelicLibraryItemView withEquipped(RelicLibraryItemView item, Integer cid) {
         return new RelicLibraryItemView(item.id(), item.setId(), item.slot(), item.star(), item.level(),
                 item.main(), item.subs(), cid);

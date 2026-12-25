@@ -259,10 +259,6 @@ public final class Views {
     public record SubView(String type, int promoteLevel, int attributeLevel) {
     }
 
-    /** One relic piece, as it comes back on a snapshot. */
-    public record RelicView(int setId, String slot, int star, int level, String main, List<SubView> subs) {
-    }
-
     /**
      * One saved relic in the library. The engine fields keep their own names and units; the library adds only
      * an identity and the party member currently wearing it.
@@ -276,7 +272,7 @@ public final class Views {
 
     /** What one party member wears, as it comes back on a snapshot. */
     public record LoadoutView(int cid, int level, Integer weaponId, Integer weaponLevel, boolean weaponPromoted,
-                              Integer weaponRank, List<RelicView> relics, Map<String, Integer> skillLevels,
+                              Integer weaponRank, List<Integer> relicIds, Map<String, Integer> skillLevels,
                               boolean exRank, int eidolonRank) {
     }
 
@@ -421,19 +417,13 @@ public final class Views {
     }
 
     /**
-     * One party member and what they wear, as a request; a null level means the picked level.
+     * One party member and its non-relic loadout fields, as a request; a null level means the picked level.
+     * Relics are not accepted here: they exist only in the relic library and are equipped through its commands.
      *
-     * @param eidolonRank how many ordinary Eidolon ranks are active, 0-6; null (or an older file without the
-     *                     field) means 0
+     * @param eidolonRank how many ordinary Eidolon ranks are active, 0-6; null means none
      */
-    public record LoadoutRequest(int cid, Integer level, WeaponRequest weapon, List<RelicRequest> relics,
+    public record LoadoutRequest(int cid, Integer level, WeaponRequest weapon,
                                   Map<String, Integer> skillLevels, Boolean exRank, Integer eidolonRank) {
-
-        /** The six-field shape predating the ordinary Eidolon setting: no ordinary Eidolons are active. */
-        public LoadoutRequest(int cid, Integer level, WeaponRequest weapon, List<RelicRequest> relics,
-                              Map<String, Integer> skillLevels, Boolean exRank) {
-            this(cid, level, weapon, relics, skillLevels, exRank, 0);
-        }
     }
 
     /** Equips a saved relic on a party member for the next battle. */

@@ -18,6 +18,7 @@ import com.laosun.web.battle.Views.GrantView;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicPreview;
+import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.WeaponPreview;
 
 import java.util.ArrayList;
@@ -39,12 +40,13 @@ final class EquipmentPreview {
     /**
      * Builds one member and reads what it came to.
      *
-     * @param request   who it is and what it wears
+     * @param request   who it is and its non-relic equipment
+     * @param relicRequests the relics currently equipped on this character from the library
      * @param unbounded whether relics may break the game's own limits
      * @return the preview
      */
-    static PreviewView of(LoadoutRequest request, boolean unbounded) {
-        BattleSession.Loadout member = Loadouts.of(request, unbounded);
+    static PreviewView of(LoadoutRequest request, List<RelicRequest> relicRequests, boolean unbounded) {
+        BattleSession.Loadout member = Loadouts.of(request, relicRequests, unbounded);
         Character hero = BattleSession.characterOf(member, unbounded);
 
         List<RelicPreview> relics = new ArrayList<>();

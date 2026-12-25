@@ -23,12 +23,9 @@ import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicRequest;
-import com.laosun.web.battle.Views.RelicView;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillView;
 import com.laosun.web.battle.Views.Snapshot;
-import com.laosun.web.battle.Views.SubRequest;
-import com.laosun.web.battle.Views.SubView;
 import com.laosun.web.battle.Views.TargetView;
 import com.laosun.web.battle.Views.TechniqueView;
 import com.laosun.web.battle.Views.UnitView;
@@ -319,7 +316,7 @@ public class BattleRuntime implements DisposableBean {
             }
             loadouts = List.copyOf(next);
             skillLevels = Map.copyOf(levels);
-            reconcileRelicLinks();
+            clearEquippedOutside(new LinkedHashSet<>(ids));
             techniquesOn.clear();
             for (int cid : ids) {
                 if (techniques == null || techniques.contains(cid)) {
@@ -333,7 +330,8 @@ public class BattleRuntime implements DisposableBean {
     }
 
     /**
-     * Names what the whole party wears for the next battle, and the skill levels it is built at.
+     * Names the whole party's non-relic loadout fields for the next battle. Relics are not accepted here: the
+     * pieces already equipped through the relic library stay on their members, and new members wear none.
      *
      * @param requests the party and what each member wears
      * @return the screen afterwards
@@ -354,9 +352,10 @@ public class BattleRuntime implements DisposableBean {
                     throw new IllegalArgumentException("a party cannot hold the same character twice");
                 }
             }
-            loadouts = List.copyOf(Loadouts.of(requests, unboundedRelics));
+            List<BattleSession.Loadout> next = Loadouts.of(requests, relicsByCid(), unboundedRelics);
+            clearEquippedOutside(members);
+            loadouts = List.copyOf(next);
             skillLevels = Map.copyOf(Loadouts.levelsOf(requests));
-            reconcileRelicLinks();
             // The technique switches are a setting, not part of the equipment: a member who was already in the
             // party keeps theirs, and one who just joined starts with theirs declared.
             techniquesOn.retainAll(members);
@@ -862,13 +861,13 @@ public class BattleRuntime implements DisposableBean {
      * <p>Built on the battle thread like every other engine call, and it never reads or writes the battle: a
      * preview is a question about equipment, not a move in the battle.
      *
-     * @param request who it is and what it wears
+     * @param request who it is and its non-relic equipment; its relics come from the library
      * @return the preview
      */
     public PreviewView preview(LoadoutRequest request) {
         return run(() -> {
             try {
-                return EquipmentPreview.of(request, unboundedRelics);
+                return EquipmentPreview.of(request, relicRequestsFor(request.cid()), unboundedRelics);
             } catch (IllegalArgumentException refused) {
                 throw refused;
             } catch (RuntimeException broken) {
@@ -916,7 +915,8 @@ public class BattleRuntime implements DisposableBean {
             return;
         }
         BattleSession demo = new BattleSession();
-        loadouts = List.copyOf(demo.partyLoadouts());
+        // There are no preset relics any more: even an engine demo that carried pieces would start with none.
+        loadouts = demo.partyLoadouts().stream().map(member -> withRelics(member, List.of())).toList();
         skillLevels = Map.copyOf(demo.partySkillLevels());
         techniquesOn.clear();
         for (int cid : demo.partyIds()) {
@@ -993,25 +993,49 @@ public class BattleRuntime implements DisposableBean {
         loadouts = List.copyOf(next);
     }
 
-    /**
-     * Drops a library link when a whole-loadout update no longer wears that exact piece. The piece stays in the
-     * library. This keeps the existing equipment editor compatible: it may rewrite a member's relics without
-     * knowing about the library, and can still round-trip an unchanged library piece to keep it equipped.
-     */
-    private void reconcileRelicLinks() {
-        if (relicLibrary.isEmpty()) {
-            return;
+    /** The relics the library has equipped on one character, in library id order. */
+    private List<RelicRequest> relicRequestsFor(int cid) {
+        List<RelicRequest> out = new ArrayList<>();
+        for (RelicLibraryItemView item : relicLibrary) {
+            if (Objects.equals(item.equippedBy(), Integer.valueOf(cid))) {
+                out.add(RelicLibrary.request(item));
+            }
         }
+        return out;
+    }
+
+    /** The library index used to rebuild a whole-party loadout without accepting relic presets from the caller. */
+    private Map<Integer, List<RelicRequest>> relicsByCid() {
+        Map<Integer, List<RelicRequest>> byCid = new LinkedHashMap<>();
+        for (RelicLibraryItemView item : relicLibrary) {
+            if (item.equippedBy() != null) {
+                byCid.computeIfAbsent(item.equippedBy(), ignored -> new ArrayList<>())
+                        .add(RelicLibrary.request(item));
+            }
+        }
+        return byCid;
+    }
+
+    /** The ids of the saved relics currently equipped on a party member, for the loadout view. */
+    private List<Integer> relicIdsFor(int cid) {
+        List<Integer> out = new ArrayList<>();
+        for (RelicLibraryItemView item : relicLibrary) {
+            if (Objects.equals(item.equippedBy(), Integer.valueOf(cid))) {
+                out.add(item.id());
+            }
+        }
+        return out;
+    }
+
+    /** A piece whose member left the party is kept in the library but no longer marked equipped. */
+    private void clearEquippedOutside(Set<Integer> members) {
         List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary.size());
         for (RelicLibraryItemView item : relicLibrary) {
-            if (item.equippedBy() == null) {
+            if (item.equippedBy() != null && !members.contains(item.equippedBy())) {
+                next.add(RelicLibrary.withEquipped(item, null));
+            } else {
                 next.add(item);
-                continue;
             }
-            BattleSession.Loadout wearer = memberOf(item.equippedBy());
-            boolean worn = wearer != null && wearer.relics().stream()
-                    .anyMatch(spec -> RelicLibrary.matches(item, spec));
-            next.add(worn ? item : RelicLibrary.withEquipped(item, null));
         }
         relicLibrary = List.copyOf(next);
     }
@@ -1063,46 +1087,43 @@ public class BattleRuntime implements DisposableBean {
             if (saved.entrant() != null && !ids.contains(saved.entrant())) {
                 throw new IllegalArgumentException("the saved entrant is not a party member");
             }
-            List<BattleSession.Loadout> savedLoadouts = List.copyOf(Loadouts.of(requests, saved.unboundedRelics()));
             Map<Integer, Map<SkillType, Integer>> savedLevels = new LinkedHashMap<>(Loadouts.levelsOf(requests));
             savedLevels.keySet().retainAll(ids);
-            Map<Integer, BattleSession.Loadout> loadoutByCid = new LinkedHashMap<>();
-            for (BattleSession.Loadout member : savedLoadouts) {
-                loadoutByCid.put(member.cid(), member);
+            if (saved.relicLibrary() == null) {
+                throw new IllegalArgumentException("the saved relic library is missing");
             }
             List<RelicLibraryItemView> savedLibrary = new ArrayList<>();
-            if (saved.relicLibrary() != null) {
-                Set<Integer> relicIds = new LinkedHashSet<>();
-                Set<String> wornSlots = new LinkedHashSet<>();
-                int maxId = 0;
-                for (RelicLibraryItemView raw : saved.relicLibrary()) {
-                    RelicLibraryItemView item = RelicLibrary.normalized(raw);
-                    if (item == null || item.id() <= 0 || !relicIds.add(item.id())) {
-                        throw new IllegalArgumentException("the saved relic library has an invalid or duplicate id");
-                    }
-                    // Validate with the engine's lifted ceilings: an inventory piece created while relics were
-                    // unbounded must remain readable even if the switch is currently off.
-                    Loadouts.checkRelic(RelicLibrary.request(item), true);
-                    if (item.equippedBy() != null) {
-                        BattleSession.Loadout wearer = loadoutByCid.get(item.equippedBy());
-                        if (wearer == null || wearer.relics().stream()
-                                .noneMatch(spec -> RelicLibrary.matches(item, spec))) {
-                            throw new IllegalArgumentException("a saved relic is marked equipped by a member not "
-                                    + "wearing it");
-                        }
-                        if (!wornSlots.add(item.equippedBy() + "|" + item.slot())) {
-                            throw new IllegalArgumentException("two saved relics claim the same worn slot");
-                        }
-                    }
-                    maxId = Math.max(maxId, item.id());
-                    savedLibrary.add(item);
+            Map<Integer, List<RelicRequest>> relicsByCid = new LinkedHashMap<>();
+            Set<Integer> relicIds = new LinkedHashSet<>();
+            Set<String> wornSlots = new LinkedHashSet<>();
+            int maxId = 0;
+            for (RelicLibraryItemView item : saved.relicLibrary()) {
+                if (item == null || item.id() <= 0 || !relicIds.add(item.id()) || item.subs() == null) {
+                    throw new IllegalArgumentException("the saved relic library has an invalid piece or id");
                 }
-                int savedNext = saved.nextRelicId() == null ? 0 : saved.nextRelicId();
-                long next = Math.max(1L, Math.max((long) savedNext, (long) maxId + 1));
-                nextRelicId = (int) Math.min(Integer.MAX_VALUE, next);
-            } else {
-                nextRelicId = 1;
+                // Validate with the engine's lifted ceilings: a piece created while relics were unbounded must
+                // remain readable even if the switch is currently off.
+                Loadouts.checkRelic(RelicLibrary.request(item), true);
+                if (item.equippedBy() != null) {
+                    if (!ids.contains(item.equippedBy())) {
+                        throw new IllegalArgumentException("a saved relic is equipped by a character outside "
+                                + "the saved party");
+                    }
+                    if (!wornSlots.add(item.equippedBy() + "|" + item.slot())) {
+                        throw new IllegalArgumentException("two saved relics claim the same worn slot");
+                    }
+                    relicsByCid.computeIfAbsent(item.equippedBy(), ignored -> new ArrayList<>())
+                            .add(RelicLibrary.request(item));
+                }
+                maxId = Math.max(maxId, item.id());
+                savedLibrary.add(item);
             }
+            if (saved.nextRelicId() <= maxId) {
+                throw new IllegalArgumentException("the saved relic id counter is invalid");
+            }
+            List<BattleSession.Loadout> savedLoadouts = List.copyOf(
+                    Loadouts.of(requests, relicsByCid, saved.unboundedRelics()));
+            nextRelicId = saved.nextRelicId();
 
             loadouts = savedLoadouts;
             skillLevels = Map.copyOf(savedLevels);
@@ -1141,16 +1162,7 @@ public class BattleRuntime implements DisposableBean {
             BattleSession.WeaponSpec weapon = member.weapon();
             WeaponRequest weaponRequest = weapon == null ? null
                     : new WeaponRequest(weapon.wid(), weapon.level(), weapon.promoted(), weapon.rank());
-            List<RelicRequest> relics = new ArrayList<>();
-            for (BattleSession.RelicSpec relic : member.relics()) {
-                List<SubRequest> subs = new ArrayList<>();
-                for (BattleSession.SubSpec sub : relic.subs()) {
-                    subs.add(new SubRequest(sub.type(), sub.promoteLevel(), sub.attributeLevel()));
-                }
-                relics.add(new RelicRequest(relic.setId(), relic.slot(), relic.star(), relic.level(),
-                        relic.main(), subs));
-            }
-            requests.add(new LoadoutRequest(member.cid(), member.level(), weaponRequest, relics, levels,
+            requests.add(new LoadoutRequest(member.cid(), member.level(), weaponRequest, levels,
                     member.exRank(), member.eidolonRank()));
         }
         return new PersistedBattleState(PersistedBattleState.CURRENT_VERSION, requests,
@@ -1385,14 +1397,6 @@ public class BattleRuntime implements DisposableBean {
         List<LoadoutView> out = new ArrayList<>();
         for (BattleSession.Loadout member : loadouts) {
             BattleSession.WeaponSpec weapon = member.weapon();
-            List<RelicView> relics = new ArrayList<>();
-            for (BattleSession.RelicSpec relic : member.relics()) {
-                List<SubView> subs = new ArrayList<>();
-                for (BattleSession.SubSpec sub : relic.subs()) {
-                    subs.add(new SubView(sub.type(), sub.promoteLevel(), sub.attributeLevel()));
-                }
-                relics.add(new RelicView(relic.setId(), relic.slot(), relic.star(), relic.level(), relic.main(), subs));
-            }
             Map<SkillType, Integer> levels = skillLevels.get(member.cid());
             Map<String, Integer> wireLevels = new LinkedHashMap<>();
             if (levels != null) {
@@ -1403,7 +1407,7 @@ public class BattleRuntime implements DisposableBean {
                     weapon == null ? null : weapon.level(),
                     weapon != null && weapon.promoted(),
                     weapon == null ? null : weapon.rank(),
-                    relics, wireLevels, member.exRank(), member.eidolonRank()));
+                    relicIdsFor(member.cid()), wireLevels, member.exRank(), member.eidolonRank()));
         }
         return out;
     }
