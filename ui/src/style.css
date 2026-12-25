@@ -201,6 +201,18 @@ button small {
   white-space: nowrap;
 }
 
+/* The turn about to be taken is one the unit earned rather than one the action order handed out. */
+.chip .who em {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warn);
+  color: #11141a;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+}
+
 .chip .av {
   font-variant-numeric: tabular-nums;
   color: var(--dim);
@@ -356,8 +368,11 @@ button small {
   animation: shake 480ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+/* Wraps rather than squeezing: a long monster name plus its bars and 贪饕 tags do not fit on one line, and a
+   tag broken across three lines reads as nothing. */
 .unit-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -376,6 +391,8 @@ button small {
   border-radius: 999px;
   border: 1px solid var(--line);
   color: var(--dim);
+  white-space: nowrap;
+  flex: none;
 }
 
 /* ---------------------------------------------------------------- elements */
@@ -434,6 +451,32 @@ button small {
   border-color: var(--foe);
 }
 
+.tag.bars {
+  color: var(--text);
+}
+
+.tag.gluttony {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+/* The lock is holding: the monster survived a mortal hit and is refilling. */
+.tag.gluttony.activated {
+  background: var(--warn);
+  color: #11141a;
+}
+
+/* The suppression reached the threshold, so the lock no longer protects anything. */
+.tag.gluttony.disabled {
+  color: var(--dim);
+  border-color: var(--line);
+}
+
+.tag.extra {
+  color: var(--ours);
+  border-color: var(--ours);
+}
+
 /* ------------------------------------------------------------------ bars */
 
 .bar {
@@ -481,6 +524,31 @@ button small {
 
 .bar.tough span {
   line-height: 16px;
+  font-size: 10px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+/* 贪饕侵蚀: how far the monster's life ceiling has been pressed down, against the point that kills it. */
+.bar.gluttony {
+  height: 14px;
+}
+
+.bar.gluttony .fill {
+  background: linear-gradient(90deg, #6c3f8f, #b06fd6);
+}
+
+.bar.gluttony .mark {
+  width: 2px;
+  background: var(--text);
+  opacity: 0.85;
+}
+
+.bar.gluttony.disabled .fill {
+  background: #3a3f4a;
+}
+
+.bar.gluttony span {
+  line-height: 14px;
   font-size: 10px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }

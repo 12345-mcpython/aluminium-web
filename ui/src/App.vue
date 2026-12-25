@@ -92,6 +92,7 @@ const elStyle = (name) => ({ '--el': elInfo(name) ? elInfo(name).color : '#8b93a
 
 const whole = (value) => Math.round(value)
 const ratio = (part, total) => (total > 0 ? Math.min(1, Math.max(0, part / total)) : 0)
+const pct = (value) => (value * 100).toFixed(1).replace(/\.0$/, '') + '%'
 const keyOf = (unit) => unit.camp + ':' + unit.index
 
 const skills = computed(() => (snap.value ? snap.value.skills : []))
@@ -1851,7 +1852,9 @@ onUnmounted(() => {
             :class="{ ours: a.ours, now: a.name === nextActor }"
           >
             <span class="badge">{{ a.name.slice(0, 1) }}</span>
-            <span class="who">{{ a.cn }}</span>
+            <span class="who"
+              >{{ a.cn }}<em v-if="snap.extraTurn && a.name === nextActor">额外回合</em></span
+            >
             <span class="av">{{ a.shown.toFixed(1) }}</span>
             <i class="gauge"><b :style="{ width: a.gauge * 100 + '%' }"></b></i>
           </div>
@@ -1881,6 +1884,14 @@ onUnmounted(() => {
             <span v-if="u.dead" class="tag down">倒下</span>
             <span v-if="u.brokenTurns" class="tag broken">破韧 {{ u.brokenTurns }}</span>
             <span v-if="u.toughnessBars > 1" class="tag">韧性 ×{{ u.toughnessBars }}</span>
+            <span v-if="u.hpBars > 1" class="tag bars">血条 {{ u.hpBarIndex + 1 }}/{{ u.hpBars }}</span>
+            <span v-if="u.gluttony" class="tag gluttony" :class="u.gluttonyState.toLowerCase()"
+              >贪饕侵蚀 {{ u.gluttonyState }}</span
+            >
+            <span v-if="u.extraActions > 0" class="tag extra"
+              >额外回合 ×{{ u.extraActions
+              }}<template v-if="u.extraActionsLeft > 0"> · 剩 {{ u.extraActionsLeft }}</template></span
+            >
             <span v-if="weakHit(u)" class="tag weak-hit">克制</span>
             <button class="more" @click.stop="openPanel(u)">属性</button>
           </div>
@@ -1908,6 +1919,13 @@ onUnmounted(() => {
             <i class="ghost" :style="{ width: ratio(u.hp, u.maxHp) * 100 + '%' }"></i>
             <i class="fill" :style="{ width: ratio(u.hp, u.maxHp) * 100 + '%' }"></i>
             <span>{{ whole(u.hp) }} / {{ whole(u.maxHp) }}</span>
+          </div>
+          <!-- The 贪饕 lock's suppression: how far the monster's life ceiling has been pressed down, against
+               the point at which the next mortal hit kills it for good. Only a monster carrying the rule has one. -->
+          <div v-if="u.gluttony" class="bar gluttony" :class="u.gluttonyState.toLowerCase()">
+            <i class="fill" :style="{ width: ratio(u.killMarkRatio, 1) * 100 + '%' }"></i>
+            <i class="mark" :style="{ left: ratio(u.killThreshold, 1) * 100 + '%' }"></i>
+            <span>压制 {{ pct(u.killMarkRatio) }} / {{ pct(u.killThreshold) }}</span>
           </div>
           <p class="meta">护盾 {{ whole(u.shield) }} · 速度 {{ whole(u.speed) }} · 攻击 {{ whole(u.attack) }}</p>
           <ul v-if="u.states.length" class="states">
