@@ -1818,7 +1818,7 @@ onUnmounted(() => {
       <h1>aluminium</h1>
       <div class="stats">
         <span class="pill">第 {{ snap.round }} 轮</span>
-        <span v-if="snap.stageId != null" class="pill">{{ currentStageLabel }}</span>
+        <span v-if="snap.stageId != null" class="pill stage-name" :title="currentStageLabel">{{ currentStageLabel }}</span>
         <span v-if="snap.waveCount > 1" class="pill">波次 {{ snap.wave }}/{{ snap.waveCount }}</span>
         <span v-if="snap.roundLimit != null" class="pill">剩余轮次 {{ snap.roundsLeft }}/{{ snap.roundLimit }}</span>
         <span class="pill">已行动 {{ snap.turnsTaken }}</span>

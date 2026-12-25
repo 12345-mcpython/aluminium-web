@@ -27,6 +27,9 @@ main {
   margin: 0 auto;
   padding: 16px;
   display: grid;
+  /* The single column may shrink below its content, so a wide panel narrows the page instead of
+     making it scroll sideways. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -36,6 +39,7 @@ header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: 12px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -47,12 +51,19 @@ header h1 {
   margin: 0;
   font-size: 18px;
   letter-spacing: 0.08em;
+  flex: none;
 }
 
+/* The buttons stay on the header's first row: the stage's full name -- the one long pill -- gives way
+   with an ellipsis instead of pushing them onto a second line. The pills only wrap among themselves
+   once even a fully truncated stage name leaves no room, so nothing overlaps and the page never
+   scrolls sideways. Below that the basis asks for a usable row and the buttons take the second line
+   rather than squeezing the pills into a column. */
 .stats {
   display: flex;
   gap: 8px;
-  flex: 1;
+  flex: 1 1 320px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 
@@ -62,6 +73,19 @@ header h1 {
   border-radius: 999px;
   color: var(--dim);
   font-size: 13px;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Not `.stage`: that is the battlefield box below, which is a tall grid.
+   A zero basis keeps it on the pills' first line so it is shrunk, not wrapped; `max-content` stops it
+   growing past its own text. */
+.pill.stage-name {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pill.next {
@@ -72,6 +96,7 @@ header h1 {
 .actions {
   display: flex;
   gap: 8px;
+  flex: none;
 }
 
 button {
