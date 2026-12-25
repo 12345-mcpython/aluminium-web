@@ -65,8 +65,8 @@ final class Loadouts {
     /**
      * The game's own limits on a relic's sub-attributes, refused here so no screen can build a piece the game could
      * never roll. The five promotions are a budget for the whole relic, not a separate allowance for each line.
-     * The engine itself only knows {@code level <= (promote + 1) * 2} (checked in {@link BattleSession#relicOf}),
-     * and that one still applies when these are lifted.
+     * The engine's sub-attribute rule {@code level <= (promote + 1) * 2} (checked in
+     * {@link BattleSession#relicOf}) still applies when these are lifted.
      *
      * @param request  the member and what it wears
      * @param unbounded whether the limits are lifted
