@@ -610,6 +610,11 @@ const clampInt = (value, low, high) => {
   return Math.min(high, Math.max(low, number))
 }
 
+// The wire carries int fields. Unbounded fields have no game-rule ceiling, only those field bounds; the
+// promotion bound is the largest whose (promote + 1) * 2 still fits the engine's int rule.
+const MAX_INT = 2147483647
+const MAX_UNBOUNDED_PROMOTE = 1073741822
+
 const slotList = computed(() => (catalog.value ? catalog.value.slots : []))
 const slotName = (slot) => (catalog.value && catalog.value.slotNames[slot]) || slot
 const attrName = (type) => (catalog.value && catalog.value.attributes[type]) || type
@@ -946,7 +951,7 @@ const starOptions = (relic) => {
 }
 
 const levelMax = (relic) => {
-  if (unboundedRelics.value) return 99
+  if (unboundedRelics.value) return MAX_INT
   const part = partOf(relic.setId, relic.slot)
   return part && part.maxLevel !== null && part.maxLevel !== undefined ? part.maxLevel : 15
 }
@@ -976,10 +981,10 @@ const unboundedRelics = computed(() => Boolean(snap.value && snap.value.unbounde
 const promoteUsed = (relic) => relic.subs.reduce((sum, sub) => sum + sub.promoteLevel, 0)
 const promoteMax = (relic, index) =>
   unboundedRelics.value
-    ? 99
+    ? MAX_UNBOUNDED_PROMOTE
     : Math.max(0, MAX_RELIC_PROMOTE - promoteUsed(relic) + relic.subs[index].promoteLevel)
 const levelCap = (promote) =>
-  unboundedRelics.value ? (promote + 1) * 2 : Math.min(12, (promote + 1) * 2)
+  unboundedRelics.value ? Math.min(MAX_INT, (promote + 1) * 2) : Math.min(12, (promote + 1) * 2)
 
 function clampRelic(relic) {
   const stars = starOptions(relic)
@@ -1002,7 +1007,7 @@ function clampRelic(relic) {
     sub.promoteLevel = clampInt(
       sub.promoteLevel,
       0,
-      unboundedRelics.value ? 99 : Math.min(MAX_RELIC_PROMOTE, remaining)
+      unboundedRelics.value ? MAX_UNBOUNDED_PROMOTE : Math.min(MAX_RELIC_PROMOTE, remaining)
     )
     remaining -= sub.promoteLevel
     sub.attributeLevel = clampInt(sub.attributeLevel, 0, levelCap(sub.promoteLevel))
