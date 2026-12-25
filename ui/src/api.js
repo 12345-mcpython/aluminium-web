@@ -34,6 +34,7 @@ export const api = {
   stage: (stageId) => post('/stage', { stageId }),
   technique: (cid) => post('/technique', { cid }),
   exRank: (cid, on) => post('/ex-rank', { cid, on: Boolean(on) }),
+  eidolon: (cid, rank) => post('/eidolon', { cid, rank: Number(rank) }),
   entrant: (cid, method) => post('/entrant', { cid, method }),
   settings: (patch) => post('/settings', patch),
   // Moves in the battle on screen.

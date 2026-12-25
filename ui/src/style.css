@@ -816,6 +816,12 @@ button small {
   gap: 12px;
 }
 
+.eidolon-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Endgame stage picker: the four mode buttons, with the chosen one outlined like the other picked controls. */
 .stage-mode {
   padding: 4px 12px;

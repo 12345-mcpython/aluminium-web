@@ -70,6 +70,7 @@ const applyEnemyLevel = (level) => run(() => api.settings({ enemyLevel: Number(l
 
 const toggleTechnique = (cid) => run(() => api.technique(cid))
 const toggleExRank = (cid, on) => run(() => api.exRank(cid, on))
+const applyEidolon = (cid, rank) => run(() => api.eidolon(cid, Number(rank)))
 const applyEntrant = (cid) => run(() => api.entrant(Number(cid), snap.value.entryMethod))
 const applyEntryMethod = (method) => run(() => api.entrant(snap.value.entrant, method))
 const entryMethodLabel = (method) => (method === 'MAP_ATTACK' ? '地图普攻' : '秘技')
@@ -101,6 +102,10 @@ const maxMembers = computed(() => (snap.value ? snap.value.maxMembers : 3))
 const nextActor = computed(() => (snap.value ? snap.value.nextActor : ''))
 const techniques = computed(() => (snap.value ? snap.value.techniques : []))
 const exRanks = computed(() => (snap.value ? snap.value.exRanks || [] : []))
+const eidolonOf = (cid) => {
+  const member = (snap.value ? snap.value.loadouts || [] : []).find((one) => one.cid === cid)
+  return member ? Number(member.eidolonRank) || 0 : 0
+}
 const enemyLevels = computed(() => (snap.value ? snap.value.enemyLevels : []))
 const entrantTechniqueOn = computed(() => techniques.value.some((t) => t.cid === snap.value?.entrant && t.on))
 
@@ -632,6 +637,7 @@ const standbyMembers = computed(() =>
     cid: member.cid,
     name: memberName(member.cid),
     level: member.level,
+    eidolonRank: Number(member.eidolonRank) || 0,
     weapon: member.weaponId ? weaponNameOf(member.weaponId) : '不装备光锥',
     relics: (member.relics || []).map((relic) => setName(relic.setId)),
     technique: (snap.value.techniques || []).some((t) => t.cid === member.cid && t.on),
@@ -654,7 +660,14 @@ function draftFrom(member) {
   for (const slot of slotList.value) {
     relics[slot] = null
   }
-  const next = { cid: member.cid, level: member.level, weapon: null, relics, exRank: Boolean(member.exRank) }
+  const next = {
+    cid: member.cid,
+    level: member.level,
+    eidolonRank: Number(member.eidolonRank) || 0,
+    weapon: null,
+    relics,
+    exRank: Boolean(member.exRank)
+  }
   if (member.weaponId !== null && member.weaponId !== undefined) {
     next.weapon = {
       id: member.weaponId,
@@ -711,6 +724,16 @@ function enterGear() {
     drafts.value = next
     draftsKey = key
     gearCid.value = snap.value.partyIds.length ? snap.value.partyIds[0] : 0
+  } else {
+    // The settings screen can change these beside the gear drafts; keep the drafts on the latest choice so
+    // applying equipment does not send an older EX rank or Eidolon rank back.
+    for (const member of snap.value.loadouts || []) {
+      const one = drafts.value[member.cid]
+      if (one) {
+        one.exRank = Boolean(member.exRank)
+        one.eidolonRank = Number(member.eidolonRank) || 0
+      }
+    }
   }
   weaponQuery.value = ''
   weaponPath.value = ''
@@ -757,6 +780,7 @@ function toRequest(one) {
     cid: one.cid,
     level: one.level,
     exRank: Boolean(one.exRank),
+    eidolonRank: Number(one.eidolonRank) || 0,
     weapon: one.weapon
       ? {
           id: one.weapon.id,
@@ -1420,6 +1444,24 @@ onUnmounted(() => {
         </ul>
         <small class="hint">开始战斗时生效。</small>
       </div>
+      <div class="setting">
+        <span>星魂</span>
+        <div class="switches">
+          <label v-for="m in partyMembers" :key="m.cid" class="eidolon-choice">
+            {{ m.name }}
+            <select
+              :value="eidolonOf(m.cid)"
+              :disabled="busy"
+              @change="applyEidolon(m.cid, $event.target.value)"
+            >
+              <option v-for="n in 7" :key="n" :value="n - 1">
+                {{ n === 1 ? '未激活' : '星魂 ' + (n - 1) }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <small class="hint">普通星魂 0–6 魂，逐级生效；与奇缘星魂独立，开始战斗时生效。</small>
+      </div>
       <div v-if="exRanks.length" class="setting">
         <span>奇缘星魂</span>
         <ul class="switches">
@@ -1847,6 +1889,7 @@ onUnmounted(() => {
         <li v-for="m in standbyMembers" :key="m.cid">
           <b>{{ m.name }}</b>
           <span class="pill">等级 {{ m.level }}</span>
+          <span v-if="m.eidolonRank" class="pill">星魂 {{ m.eidolonRank }}</span>
           <span class="pill">{{ m.weapon }}</span>
           <span class="pill">遗器 {{ m.relics.length }} 件</span>
           <span v-if="m.technique" class="tag">秘技</span>
