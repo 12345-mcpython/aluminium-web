@@ -325,7 +325,7 @@ public final class Views {
                            String phase, boolean locked,
                            Integer stageId, int wave, int waveCount,
                            Integer roundLimit, Integer roundsLeft, boolean freeTurn, boolean extraTurn,
-                           List<RelicLibraryItemView> relicLibrary) {
+                           List<RelicLibraryItemView> relicLibrary, String seed) {
     }
 
     /**
@@ -369,6 +369,13 @@ public final class Views {
     }
 
     public record AdvanceRequest(Boolean auto) {
+    }
+
+    /**
+     * The seed requested for a newly created battle. It is a decimal signed 64-bit integer carried as text so
+     * JavaScript never rounds its low bits; a null or absent value asks the server for a random long seed.
+     */
+    public record StartRequest(String seed) {
     }
 
     public record OrderRequest(String slot, String target) {

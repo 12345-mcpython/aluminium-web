@@ -53,6 +53,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The one battle this server plays, and the one thread that touches it.
@@ -207,6 +208,18 @@ public class BattleRuntime implements DisposableBean {
      * @return the screen afterwards
      */
     public Snapshot start() {
+        return start(null);
+    }
+
+    /**
+     * Starts the open battle. A null seed asks for a fresh random 64-bit seed; an explicit seed makes the battle
+     * reproducible. The snapshot reports the seed actually used as a decimal string, since JavaScript would round
+     * a full-width long carried as a number.
+     *
+     * @param requestedSeed the seed for this battle, or null for a random long
+     * @return the screen afterwards, with its {@code seed} when the battle was created
+     */
+    public Snapshot start(Long requestedSeed) {
         return publish(run(() -> {
             ensureConfigured();
             if (session != null) {
@@ -233,8 +246,10 @@ public class BattleRuntime implements DisposableBean {
             }
             BattleSession.Entry engineEntry = entrant == null ? null
                     : new BattleSession.Entry(character(entrant).cid(), entryMethod);
+            long chosenSeed = requestedSeed == null ? ThreadLocalRandom.current().nextLong() : requestedSeed;
             BattleSession built = new BattleSession();
             try {
+                built.seed(chosenSeed);
                 built.unboundedRelics(unboundedRelics);
                 built.enemyLevel(enemyLevel);
                 built.stage(stageId);
@@ -1418,7 +1433,7 @@ public class BattleRuntime implements DisposableBean {
                 exRanks(),
                 phase, true,
                 stageId, s.wave(), s.waveCount(), s.roundLimit(), s.roundsLeft(),
-                s.nextTurnIsFree(), s.nextTurnIsExtraTurn(), List.copyOf(relicLibrary));
+                s.nextTurnIsFree(), s.nextTurnIsExtraTurn(), List.copyOf(relicLibrary), Long.toString(s.seed()));
     }
 
     /** The screen while no battle is built: the party and the settings it would start with, and nothing else. */
@@ -1437,7 +1452,7 @@ public class BattleRuntime implements DisposableBean {
                 charactersOf(),
                 exRanks(),
                 phase, false,
-                stageId, 0, 0, null, null, false, false, List.copyOf(relicLibrary));
+                stageId, 0, 0, null, null, false, false, List.copyOf(relicLibrary), null);
     }
 
     /** One technique switch per party member, named the way the camps draw it. */

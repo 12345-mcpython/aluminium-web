@@ -25,6 +25,7 @@ import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillLevelsRequest;
 import com.laosun.web.battle.Views.EquipmentView;
 import com.laosun.web.battle.Views.Snapshot;
+import com.laosun.web.battle.Views.StartRequest;
 import com.laosun.web.battle.Views.TechniqueRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -138,8 +139,16 @@ public class BattleController {
      * @return the screen afterwards
      */
     @PostMapping("/start")
-    public Snapshot start() {
-        return runtime.start();
+    public Snapshot start(@RequestBody(required = false) StartRequest body) {
+        Long seed = null;
+        if (body != null && body.seed() != null && !body.seed().isBlank()) {
+            try {
+                seed = Long.valueOf(body.seed().trim());
+            } catch (NumberFormatException invalid) {
+                throw new IllegalArgumentException("the battle seed must be a signed 64-bit integer");
+            }
+        }
+        return runtime.start(seed);
     }
 
     /**
