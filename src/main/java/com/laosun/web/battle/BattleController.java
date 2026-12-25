@@ -25,7 +25,6 @@ import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillLevelsRequest;
 import com.laosun.web.battle.Views.EquipmentView;
 import com.laosun.web.battle.Views.Snapshot;
-import com.laosun.web.battle.Views.StartRequest;
 import com.laosun.web.battle.Views.TechniqueRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -36,6 +35,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -136,14 +136,15 @@ public class BattleController {
     /**
      * Starts the open battle, which is where the engine builds it.
      *
+     * @param requested a decimal signed 64-bit battle seed, or absent for a fresh random long
      * @return the screen afterwards
      */
     @PostMapping("/start")
-    public Snapshot start(@RequestBody(required = false) StartRequest body) {
+    public Snapshot start(@RequestParam(name = "seed", required = false) String requested) {
         Long seed = null;
-        if (body != null && body.seed() != null && !body.seed().isBlank()) {
+        if (requested != null && !requested.isBlank()) {
             try {
-                seed = Long.valueOf(body.seed().trim());
+                seed = Long.valueOf(requested.trim());
             } catch (NumberFormatException invalid) {
                 throw new IllegalArgumentException("the battle seed must be a signed 64-bit integer");
             }
