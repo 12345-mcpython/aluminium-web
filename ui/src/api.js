@@ -10,12 +10,24 @@ async function request(path, options) {
   return data
 }
 
-function post(path, body) {
+function send(method, path, body) {
   return request(path, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
+}
+
+function post(path, body) {
+  return send('POST', path, body)
+}
+
+function put(path, body) {
+  return send('PUT', path, body)
+}
+
+function remove(path) {
+  return request(path, { method: 'DELETE' })
 }
 
 export const api = {
@@ -47,5 +59,13 @@ export const api = {
   equipment: () => request('/equipment'),
   preview: (loadout) => post('/equipment/preview', loadout),
   skills: (cid) => request('/skills/' + cid),
-  skillsPreview: (cid, skillLevels) => post('/skills/preview', { cid, skillLevels })
+  skillsPreview: (cid, skillLevels) => post('/skills/preview', { cid, skillLevels }),
+  // The saved relic library. Every change answers with the whole screen, library included.
+  createRelic: (relic) => post('/relics', relic),
+  updateRelic: (id, relic) => put('/relics/' + id, relic),
+  deleteRelic: (id) => remove('/relics/' + id),
+  equipRelic: (id, cid) => post('/relics/' + id + '/equip', { cid }),
+  unequipRelic: (id) => post('/relics/' + id + '/unequip'),
+  // What the engine builds for ONE saved piece, worn or not. Read-only: it never touches the save.
+  relicPreview: (id) => request('/relics/' + id + '/preview')
 }

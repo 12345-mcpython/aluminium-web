@@ -1,0 +1,430 @@
+/* Every keyframe the screens share. Component styles only decide which one plays. */
+
+@keyframes drift {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* A unit card that was just hit. */
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  15% {
+    transform: translateX(-8px) rotate(-0.6deg);
+  }
+  30% {
+    transform: translateX(7px) rotate(0.5deg);
+  }
+  45% {
+    transform: translateX(-5px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+/* The whole battlefield when a heavy hit lands. */
+@keyframes quake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 3px, 0);
+  }
+  40% {
+    transform: translate3d(4px, -3px, 0);
+  }
+  60% {
+    transform: translate3d(-3px, 2px, 0);
+  }
+  80% {
+    transform: translate3d(2px, -1px, 0);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 185, 66, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(245, 185, 66, 0);
+  }
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.25);
+  }
+}
+
+@keyframes barHit {
+  0% {
+    filter: brightness(2.4) saturate(0.4);
+  }
+  100% {
+    filter: none;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Damage / heal numbers leaving a card. */
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 18px) scale(0.6);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.22);
+  }
+  28% {
+    transform: translate(-50%, -8px) scale(1);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -68px) scale(0.94);
+  }
+}
+
+/* The impact ring where a strike lands. */
+@keyframes ring {
+  from {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.9);
+  }
+}
+
+@keyframes sparks {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--a)) translateX(var(--d)) scale(0.3);
+  }
+}
+
+/* The line a strike draws from the actor to its target. */
+@keyframes beam {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--a)) scaleX(0);
+  }
+  25% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(var(--a)) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) scaleX(1);
+  }
+}
+
+@keyframes banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.6);
+    letter-spacing: 0.6em;
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    letter-spacing: 0.24em;
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    letter-spacing: 0.28em;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -64%) scale(0.96);
+    letter-spacing: 0.34em;
+  }
+}
+
+@keyframes bannerLine {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes rays {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes verdictIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.2);
+    filter: blur(12px);
+  }
+  55% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.96);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------- screens */
+
+.view-enter-active {
+  transition:
+    opacity var(--t-3) var(--ease-out),
+    transform var(--t-3) var(--ease-out),
+    filter var(--t-3) ease;
+}
+
+.view-leave-active {
+  transition:
+    opacity 160ms ease,
+    transform 180ms ease,
+    filter 160ms ease;
+}
+
+.view-enter-from {
+  opacity: 0;
+  transform: translateY(16px);
+  filter: blur(8px);
+}
+
+.view-leave-to {
+  opacity: 0;
+  transform: translateY(-10px);
+  filter: blur(6px);
+}
+
+/* ------------------------------------------------------------------ lists */
+
+.cards-enter-active {
+  animation: rise 520ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+.cards-leave-active {
+  transition:
+    opacity 260ms ease,
+    transform 260ms ease;
+}
+
+.cards-leave-to {
+  opacity: 0;
+  transform: translateY(-14px) scale(0.95);
+}
+
+.cards-move {
+  transition: transform 520ms var(--ease-out);
+}
+
+/* ------------------------------------------------------------------- axis */
+
+.axis-move {
+  transition: transform 620ms var(--ease-out);
+}
+
+.axis-enter-active,
+.axis-leave-active {
+  transition:
+    opacity 320ms ease,
+    transform 320ms var(--ease-out);
+}
+
+.axis-enter-from {
+  opacity: 0;
+  transform: translateX(-22px) scale(0.9);
+}
+
+.axis-leave-to {
+  opacity: 0;
+  transform: translateY(14px) scale(0.9);
+}
+
+.axis-leave-active {
+  position: absolute;
+}
+
+/* ----------------------------------------------------------------- modals */
+
+.modal-enter-active {
+  transition: opacity 200ms ease;
+}
+
+.modal-leave-active {
+  transition: opacity 180ms ease;
+}
+
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+
+.modal-enter-active .sheet {
+  animation: sheetIn 340ms var(--ease-spring) both;
+}
+
+.modal-leave-active .sheet {
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease;
+}
+
+.modal-leave-to .sheet {
+  opacity: 0;
+  transform: translateY(12px) scale(0.97);
+}
+
+@media (max-width: 640px) {
+  .modal-enter-active .sheet {
+    animation-name: sheetUp;
+  }
+}
+
+/* ------------------------------------------------------------------ fades */
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity var(--t-2) ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.pop-enter-active {
+  animation: pop 320ms var(--ease-spring) both;
+}
+
+.pop-leave-active {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.pop-leave-to {
+  opacity: 0;
+  transform: scale(0.92);
+}
+
+/* ------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

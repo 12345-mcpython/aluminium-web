@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest to lightest. */
+  --bg: #090b10;
+  --inset: #0d1017;
+  --panel: #141821;
+  --panel-2: #1a1f2a;
+  --panel-3: #222836;
+  --line-soft: #1f2632;
+  --line: #283041;
+  --line-strong: #3a4558;
+
+  --text: #e9edf5;
+  --dim: #96a2b6;
+  --mute: #69758a;
+
+  /* Sides and moods. */
+  --ours: #56c8f5;
+  --ours-deep: #2a8fc4;
+  --foe: #ff6b6b;
+  --foe-deep: #c2413f;
+  --warn: #f5b942;
+  --gold: #ffd479;
+  --heal: #5fe0a0;
+  --shield: #8fb8ff;
+  --ok: #5fe0a0;
+
+  /* The seven elements the engine knows, as the screen shows them. */
+  --el-physical: #c9ced6;
+  --el-fire: #ff6b4a;
+  --el-ice: #6fc7ff;
+  --el-thunder: #c77dff;
+  --el-wind: #5fe0b0;
+  --el-quantum: #7f8cff;
+  --el-imaginary: #ffd24a;
+
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-full: 999px;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 12px 44px rgba(0, 0, 0, 0.6);
+  --glow-ours: 0 0 0 1px rgba(86, 200, 245, 0.55), 0 0 26px rgba(86, 200, 245, 0.28);
+  --glow-foe: 0 0 0 1px rgba(255, 107, 107, 0.55), 0 0 26px rgba(255, 107, 107, 0.25);
+  --glow-warn: 0 0 0 1px rgba(245, 185, 66, 0.6), 0 0 26px rgba(245, 185, 66, 0.28);
+
+  /* Motion: one curve for entrances, one for exits, one that overshoots. */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-1: 120ms;
+  --t-2: 220ms;
+  --t-3: 380ms;
+  --t-4: 620ms;
+
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  /* The page gutter grows with the viewport, and the bottom one keeps clear of the home bar. */
+  --gutter: clamp(12px, 2.4vw, 28px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
