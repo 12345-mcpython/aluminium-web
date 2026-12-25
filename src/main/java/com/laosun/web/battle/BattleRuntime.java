@@ -21,14 +21,20 @@ import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.LoadoutView;
 import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.RelicView;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillView;
 import com.laosun.web.battle.Views.Snapshot;
+import com.laosun.web.battle.Views.SubRequest;
 import com.laosun.web.battle.Views.SubView;
 import com.laosun.web.battle.Views.TargetView;
 import com.laosun.web.battle.Views.TechniqueView;
 import com.laosun.web.battle.Views.UnitView;
+import com.laosun.web.battle.Views.WeaponRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -61,6 +67,8 @@ import java.util.concurrent.TimeoutException;
 @Component
 public class BattleRuntime implements DisposableBean {
 
+    private static final Logger log = LoggerFactory.getLogger(BattleRuntime.class);
+
     /** Where the fight stands. */
     public enum Phase {
         /** No battle is open. */
@@ -83,6 +91,9 @@ public class BattleRuntime implements DisposableBean {
     });
 
     private final EventStream events;
+
+    /** The file that keeps the settings for the next run, or null when this runtime is used without persistence. */
+    private final BattleStateStore states;
 
     /** The battle on screen, or null while none is started. Built and dropped on the actor thread only. */
     private BattleSession session;
@@ -121,7 +132,13 @@ public class BattleRuntime implements DisposableBean {
     private boolean unboundedRelics;
 
     public BattleRuntime(EventStream events) {
+        this(events, null);
+    }
+
+    @Autowired
+    public BattleRuntime(EventStream events, BattleStateStore states) {
         this.events = events;
+        this.states = states;
     }
 
     /**
@@ -247,6 +264,7 @@ public class BattleRuntime implements DisposableBean {
                 throw new IllegalArgumentException("stage " + stageId + " is not an endgame stage");
             }
             this.stageId = stageId;
+            remember();
             return snapshot();
         }));
     }
@@ -300,6 +318,7 @@ public class BattleRuntime implements DisposableBean {
                 }
             }
             settleEntry();
+            remember();
             return snapshot();
         }));
     }
@@ -333,6 +352,7 @@ public class BattleRuntime implements DisposableBean {
             techniquesOn.retainAll(members);
             techniquesOn.addAll(members);
             settleEntry();
+            remember();
             return snapshot();
         }));
     }
@@ -360,6 +380,7 @@ public class BattleRuntime implements DisposableBean {
             }
             next.keySet().retainAll(new LinkedHashSet<>(partyIds()));
             skillLevels = Map.copyOf(next);
+            remember();
             return snapshot();
         }));
     }
@@ -384,6 +405,7 @@ public class BattleRuntime implements DisposableBean {
             if (unbounded != null) {
                 unboundedRelics = unbounded;
             }
+            remember();
             return snapshot();
         }));
     }
@@ -408,6 +430,7 @@ public class BattleRuntime implements DisposableBean {
                 // can still be the active character who enters with a map basic attack.
                 entryMethod = EntryMethod.MAP_ATTACK;
             }
+            remember();
             return snapshot();
         }));
     }
@@ -436,6 +459,7 @@ public class BattleRuntime implements DisposableBean {
                         : member);
             }
             loadouts = List.copyOf(next);
+            remember();
             return snapshot();
         }));
     }
@@ -467,6 +491,7 @@ public class BattleRuntime implements DisposableBean {
             }
             entrant = cid;
             entryMethod = parsed;
+            remember();
             return snapshot();
         }));
     }
@@ -637,6 +662,10 @@ public class BattleRuntime implements DisposableBean {
         if (configured) {
             return;
         }
+        if (restoreSaved()) {
+            configured = true;
+            return;
+        }
         BattleSession demo = new BattleSession();
         loadouts = List.copyOf(demo.partyLoadouts());
         skillLevels = Map.copyOf(demo.partySkillLevels());
@@ -651,7 +680,111 @@ public class BattleRuntime implements DisposableBean {
         entryMethod = demoEntry == null ? EntryMethod.TECHNIQUE : demoEntry.method();
         enemyLevel = demo.enemyLevel();
         stageId = demo.stageId();
+        unboundedRelics = false;
         configured = true;
+    }
+
+    /**
+     * Rebuilds the next battle's settings from the saved file, applying the same validations as the commands that
+     * created them. A file from a different version, or one the current data no longer accepts, is declined as a
+     * whole so the server can always start on the demo settings.
+     */
+    private boolean restoreSaved() {
+        if (states == null) {
+            return false;
+        }
+        try {
+            PersistedBattleState saved = states.read().orElse(null);
+            if (saved == null) {
+                return false;
+            }
+            if (saved.version() != PersistedBattleState.CURRENT_VERSION) {
+                throw new IllegalArgumentException("unsupported saved settings version: " + saved.version());
+            }
+            List<LoadoutRequest> requests = saved.loadouts();
+            if (requests == null || requests.isEmpty() || requests.size() > PartyPicker.MAX_MEMBERS) {
+                throw new IllegalArgumentException("the saved party size is invalid");
+            }
+            Set<Integer> ids = new LinkedHashSet<>();
+            for (LoadoutRequest request : requests) {
+                if (request == null || !ids.add(request.cid())) {
+                    throw new IllegalArgumentException("the saved party has an empty or duplicate member");
+                }
+            }
+            if (saved.techniques() == null) {
+                throw new IllegalArgumentException("the saved technique switches are missing");
+            }
+            Set<Integer> savedTechniques = new LinkedHashSet<>(saved.techniques());
+            if (!ids.containsAll(savedTechniques)) {
+                throw new IllegalArgumentException("a saved technique belongs to a non-member");
+            }
+            if (!BattleSession.enemyLevels().contains(saved.enemyLevel())) {
+                throw new IllegalArgumentException("the saved enemy level is not offered by the engine");
+            }
+            if (saved.stageId() != null && !EndgameModes.hasStage(saved.stageId())) {
+                throw new IllegalArgumentException("the saved stage is not in the endgame catalog");
+            }
+            if (saved.entryMethod() == null) {
+                throw new IllegalArgumentException("the saved entrance method is missing");
+            }
+            EntryMethod savedMethod = EntryMethod.valueOf(saved.entryMethod());
+            if (saved.entrant() != null && !ids.contains(saved.entrant())) {
+                throw new IllegalArgumentException("the saved entrant is not a party member");
+            }
+            List<BattleSession.Loadout> savedLoadouts = List.copyOf(Loadouts.of(requests, saved.unboundedRelics()));
+            Map<Integer, Map<SkillType, Integer>> savedLevels = new LinkedHashMap<>(Loadouts.levelsOf(requests));
+            savedLevels.keySet().retainAll(ids);
+
+            loadouts = savedLoadouts;
+            skillLevels = Map.copyOf(savedLevels);
+            techniquesOn.clear();
+            techniquesOn.addAll(savedTechniques);
+            entrant = saved.entrant();
+            entryMethod = savedMethod;
+            enemyLevel = saved.enemyLevel();
+            stageId = saved.stageId();
+            unboundedRelics = saved.unboundedRelics();
+            settleEntry();
+            return true;
+        } catch (Exception broken) {
+            log.warn("Could not restore saved battle settings; using the demo settings", broken);
+            return false;
+        }
+    }
+
+    /** Writes this configuration after a successful command; a failed write is logged by the store. */
+    private void remember() {
+        if (states != null) {
+            states.write(persistedState());
+        }
+    }
+
+    /** The current configuration in the wire shape the file keeps. */
+    private PersistedBattleState persistedState() {
+        List<LoadoutRequest> requests = new ArrayList<>();
+        for (BattleSession.Loadout member : loadouts) {
+            Map<String, Integer> levels = new LinkedHashMap<>();
+            Map<SkillType, Integer> own = skillLevels.get(member.cid());
+            if (own != null) {
+                own.forEach((slot, level) -> levels.put(slot.name(), level));
+            }
+            BattleSession.WeaponSpec weapon = member.weapon();
+            WeaponRequest weaponRequest = weapon == null ? null
+                    : new WeaponRequest(weapon.wid(), weapon.level(), weapon.promoted(), weapon.rank());
+            List<RelicRequest> relics = new ArrayList<>();
+            for (BattleSession.RelicSpec relic : member.relics()) {
+                List<SubRequest> subs = new ArrayList<>();
+                for (BattleSession.SubSpec sub : relic.subs()) {
+                    subs.add(new SubRequest(sub.type(), sub.promoteLevel(), sub.attributeLevel()));
+                }
+                relics.add(new RelicRequest(relic.setId(), relic.slot(), relic.star(), relic.level(),
+                        relic.main(), subs));
+            }
+            requests.add(new LoadoutRequest(member.cid(), member.level(), weaponRequest, relics, levels,
+                    member.exRank()));
+        }
+        return new PersistedBattleState(PersistedBattleState.CURRENT_VERSION, requests,
+                List.copyOf(techniquesOn), entrant, entryMethod.name(), enemyLevel, stageId, unboundedRelics);
     }
 
     /**
