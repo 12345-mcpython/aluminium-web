@@ -413,8 +413,8 @@ public final class Views {
      * A setting; a null field leaves that setting alone.
      *
      * @param enemyLevel      the level the next battle's enemies are built at
-     * @param unboundedRelics whether a relic may break the game's own limits (a sub-attribute promoted more than
-     *                        five times, or levelled past twelve); off by default
+     * @param unboundedRelics whether a relic may break the game's own limits (its sub-attributes promoted more than
+     *                        five times in total, or a sub-attribute levelled past twelve); off by default
      */
     public record SettingsRequest(Integer enemyLevel, Boolean unboundedRelics) {
     }

@@ -22,7 +22,7 @@ import java.util.Map;
  */
 final class Loadouts {
 
-    /** How many times one sub-attribute may be promoted. */
+    /** How many times all sub-attributes of one relic may be promoted together. */
     static final int MAX_PROMOTE = 5;
 
     /** The highest level one sub-attribute may reach. */
@@ -63,9 +63,10 @@ final class Loadouts {
     }
 
     /**
-     * The game's own limits on a sub-attribute, refused here so no screen can build a piece the game could never
-     * roll. The engine itself only knows one of the two ({@code level <= (promote + 1) * 2}, checked in
-     * {@link BattleSession#relicOf}), and it is that one that still applies when these are lifted.
+     * The game's own limits on a relic's sub-attributes, refused here so no screen can build a piece the game could
+     * never roll. The five promotions are a budget for the whole relic, not a separate allowance for each line.
+     * The engine itself only knows {@code level <= (promote + 1) * 2} (checked in {@link BattleSession#relicOf}),
+     * and that one still applies when these are lifted.
      *
      * @param request  the member and what it wears
      * @param unbounded whether the limits are lifted
@@ -78,6 +79,7 @@ final class Loadouts {
             if (relic.subs() == null) {
                 continue;
             }
+            int promotions = 0;
             for (SubRequest sub : relic.subs()) {
                 if (sub.promoteLevel() > MAX_PROMOTE) {
                     throw new IllegalArgumentException("sub attribute " + sub.type() + " can be promoted at most "
@@ -87,6 +89,11 @@ final class Loadouts {
                     throw new IllegalArgumentException("sub attribute " + sub.type() + " level must be 0-"
                             + MAX_SUB_LEVEL + ", not " + sub.attributeLevel());
                 }
+                promotions += sub.promoteLevel();
+            }
+            if (promotions > MAX_PROMOTE) {
+                throw new IllegalArgumentException("a relic can be promoted at most " + MAX_PROMOTE
+                        + " times across its sub attributes, not " + promotions);
             }
         }
     }
