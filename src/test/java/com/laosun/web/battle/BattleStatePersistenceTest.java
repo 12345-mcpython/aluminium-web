@@ -134,6 +134,8 @@ public class BattleStatePersistenceTest {
                     "a missing ordinary Eidolon field means no Eidolons, not a lost saved setting");
             Assertions.assertTrue(restored.loadouts().getFirst().exRank(),
                     "the separate EX rank in the older file is kept");
+            Assertions.assertTrue(restored.relicLibrary().isEmpty(),
+                    "an older file without library fields starts with an empty relic library");
         } finally {
             runtime.destroy();
         }
