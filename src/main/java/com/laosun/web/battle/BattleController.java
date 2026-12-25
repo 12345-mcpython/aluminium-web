@@ -4,6 +4,7 @@ import com.laosun.core.PartyPicker;
 import com.laosun.web.battle.Views.AdvanceRequest;
 import com.laosun.web.battle.Views.EntryRequest;
 import com.laosun.web.battle.Views.EndgameView;
+import com.laosun.web.battle.Views.EquipRelicRequest;
 import com.laosun.web.battle.Views.EidolonRequest;
 import com.laosun.web.battle.Views.ExRankRequest;
 import com.laosun.web.battle.Views.LoadoutRequest;
@@ -12,6 +13,8 @@ import com.laosun.web.battle.Views.LevelsRequest;
 import com.laosun.web.battle.Views.OrderRequest;
 import com.laosun.web.battle.Views.PartyRequest;
 import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RelicLibraryItemView;
+import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.RosterView;
 import com.laosun.web.battle.Views.SettingsRequest;
 import com.laosun.web.battle.Views.StageRequest;
@@ -23,8 +26,10 @@ import com.laosun.web.battle.Views.TechniqueRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -235,6 +240,42 @@ public class BattleController {
     @PostMapping("/loadouts")
     public Snapshot loadouts(@RequestBody List<LoadoutRequest> body) {
         return runtime.loadouts(body);
+    }
+
+    /** Lists the saved relic library; the same list is also part of every snapshot. */
+    @GetMapping("/relics")
+    public List<RelicLibraryItemView> relics() {
+        return runtime.relics();
+    }
+
+    /** Saves one concrete relic piece in the library. */
+    @PostMapping("/relics")
+    public Snapshot addRelic(@RequestBody RelicRequest body) {
+        return runtime.addRelic(body);
+    }
+
+    /** Updates one saved relic's stats; its slot cannot change. */
+    @PutMapping("/relics/{id}")
+    public Snapshot updateRelic(@PathVariable int id, @RequestBody RelicRequest body) {
+        return runtime.updateRelic(id, body);
+    }
+
+    /** Removes one saved relic that is not equipped. */
+    @DeleteMapping("/relics/{id}")
+    public Snapshot deleteRelic(@PathVariable int id) {
+        return runtime.deleteRelic(id);
+    }
+
+    /** Equips one saved relic on a party member for the next battle. */
+    @PostMapping("/relics/{id}/equip")
+    public Snapshot equipRelic(@PathVariable int id, @RequestBody EquipRelicRequest body) {
+        return runtime.equipRelic(id, body.cid());
+    }
+
+    /** Unequips one saved relic while keeping it in the library. */
+    @PostMapping("/relics/{id}/unequip")
+    public Snapshot unequipRelic(@PathVariable int id) {
+        return runtime.unequipRelic(id);
     }
 
     /**

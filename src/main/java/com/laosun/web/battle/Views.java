@@ -263,6 +263,17 @@ public final class Views {
     public record RelicView(int setId, String slot, int star, int level, String main, List<SubView> subs) {
     }
 
+    /**
+     * One saved relic in the library. The engine fields keep their own names and units; the library adds only
+     * an identity and the party member currently wearing it.
+     *
+     * @param id         the library's stable identity for this piece
+     * @param equippedBy the character id wearing it, or null when it is not equipped
+     */
+    public record RelicLibraryItemView(int id, int setId, String slot, int star, int level, String main,
+                                      List<SubView> subs, Integer equippedBy) {
+    }
+
     /** What one party member wears, as it comes back on a snapshot. */
     public record LoadoutView(int cid, int level, Integer weaponId, Integer weaponLevel, boolean weaponPromoted,
                               Integer weaponRank, List<RelicView> relics, Map<String, Integer> skillLevels,
@@ -312,7 +323,8 @@ public final class Views {
                            List<ExRankChoiceView> exRanks,
                            String phase, boolean locked,
                            Integer stageId, int wave, int waveCount,
-                           Integer roundLimit, Integer roundsLeft, boolean freeTurn, boolean extraTurn) {
+                           Integer roundLimit, Integer roundsLeft, boolean freeTurn, boolean extraTurn,
+                           List<RelicLibraryItemView> relicLibrary) {
     }
 
     /**
@@ -422,6 +434,10 @@ public final class Views {
                               Map<String, Integer> skillLevels, Boolean exRank) {
             this(cid, level, weapon, relics, skillLevels, exRank, 0);
         }
+    }
+
+    /** Equips a saved relic on a party member for the next battle. */
+    public record EquipRelicRequest(Integer cid) {
     }
 
     /**

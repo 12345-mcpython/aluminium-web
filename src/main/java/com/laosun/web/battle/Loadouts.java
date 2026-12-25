@@ -1,6 +1,7 @@
 package com.laosun.web.battle;
 
 import com.laosun.aluminium.enums.SkillType;
+import com.laosun.aluminium.enums.RelicType;
 import com.laosun.core.BattleSession;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.RelicRequest;
@@ -48,19 +49,46 @@ final class Loadouts {
         List<BattleSession.RelicSpec> relics = new ArrayList<>();
         if (request.relics() != null) {
             for (RelicRequest relic : request.relics()) {
-                List<BattleSession.SubSpec> subs = new ArrayList<>();
-                if (relic.subs() != null) {
-                    for (SubRequest sub : relic.subs()) {
-                        subs.add(new BattleSession.SubSpec(sub.type(), sub.promoteLevel(), sub.attributeLevel()));
-                    }
-                }
-                relics.add(new BattleSession.RelicSpec(relic.setId(), relic.slot(), relic.star(), relic.level(),
-                        relic.main(), subs));
+                relics.add(relicSpec(relic));
             }
         }
         int eidolonRank = request.eidolonRank() == null ? 0 : request.eidolonRank();
         return new BattleSession.Loadout(request.cid(), level, spec, relics,
                 Boolean.TRUE.equals(request.exRank()), eidolonRank);
+    }
+
+    /** One wire relic in the session's own shape, without yet building it in the engine. */
+    static BattleSession.RelicSpec relicSpec(RelicRequest relic) {
+        if (relic == null) {
+            throw new IllegalArgumentException("a relic is required");
+        }
+        List<BattleSession.SubSpec> subs = new ArrayList<>();
+        if (relic.subs() != null) {
+            for (SubRequest sub : relic.subs()) {
+                subs.add(new BattleSession.SubSpec(sub.type(), sub.promoteLevel(), sub.attributeLevel()));
+            }
+        }
+        return new BattleSession.RelicSpec(relic.setId(), relic.slot(), relic.star(), relic.level(),
+                relic.main(), subs);
+    }
+
+    /**
+     * Checks one relic through the same structures a loadout uses: the promotion and sub-level budget when the
+     * limits are in force, and the engine's own builder for the set, slot, star, level, main and sub-attributes.
+     */
+    static void checkRelic(RelicRequest relic, boolean unbounded) {
+        if (relic == null) {
+            throw new IllegalArgumentException("a relic is required");
+        }
+        checkSubs(relic, unbounded);
+        BattleSession.RelicSpec spec = relicSpec(relic);
+        RelicType slot;
+        try {
+            slot = RelicType.valueOf(spec.slot());
+        } catch (NullPointerException | IllegalArgumentException invalid) {
+            throw new IllegalArgumentException("a relic slot must be HEAD, HAND, BODY, BOOT, BALL or LINE");
+        }
+        BattleSession.relicOf(spec, slot, unbounded);
     }
 
     /**
@@ -77,25 +105,29 @@ final class Loadouts {
             return;
         }
         for (RelicRequest relic : request.relics()) {
-            if (relic.subs() == null) {
-                continue;
+            checkSubs(relic, unbounded);
+        }
+    }
+
+    private static void checkSubs(RelicRequest relic, boolean unbounded) {
+        if (unbounded || relic.subs() == null) {
+            return;
+        }
+        int promotions = 0;
+        for (SubRequest sub : relic.subs()) {
+            if (sub.promoteLevel() > MAX_PROMOTE) {
+                throw new IllegalArgumentException("sub attribute " + sub.type() + " can be promoted at most "
+                        + MAX_PROMOTE + " times, not " + sub.promoteLevel());
             }
-            int promotions = 0;
-            for (SubRequest sub : relic.subs()) {
-                if (sub.promoteLevel() > MAX_PROMOTE) {
-                    throw new IllegalArgumentException("sub attribute " + sub.type() + " can be promoted at most "
-                            + MAX_PROMOTE + " times, not " + sub.promoteLevel());
-                }
-                if (sub.attributeLevel() > MAX_SUB_LEVEL) {
-                    throw new IllegalArgumentException("sub attribute " + sub.type() + " level must be 0-"
-                            + MAX_SUB_LEVEL + ", not " + sub.attributeLevel());
-                }
-                promotions += sub.promoteLevel();
+            if (sub.attributeLevel() > MAX_SUB_LEVEL) {
+                throw new IllegalArgumentException("sub attribute " + sub.type() + " level must be 0-"
+                        + MAX_SUB_LEVEL + ", not " + sub.attributeLevel());
             }
-            if (promotions > MAX_PROMOTE) {
-                throw new IllegalArgumentException("a relic can be promoted at most " + MAX_PROMOTE
-                        + " times across its sub attributes, not " + promotions);
-            }
+            promotions += sub.promoteLevel();
+        }
+        if (promotions > MAX_PROMOTE) {
+            throw new IllegalArgumentException("a relic can be promoted at most " + MAX_PROMOTE
+                    + " times across its sub attributes, not " + promotions);
         }
     }
 

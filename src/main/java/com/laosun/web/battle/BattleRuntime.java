@@ -21,6 +21,7 @@ import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.LoadoutView;
 import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.RelicView;
 import com.laosun.web.battle.Views.SkillBookView;
@@ -45,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -130,6 +132,12 @@ public class BattleRuntime implements DisposableBean {
 
     /** Whether relics may break the game's own limits; off by default, and a setting rather than a request flag. */
     private boolean unboundedRelics;
+
+    /** Saved relic pieces, in stable id order; the library itself survives restarts independently of loadouts. */
+    private List<RelicLibraryItemView> relicLibrary = List.of();
+
+    /** The next identity to hand out, persisted so a deleted id is never reused for a different piece. */
+    private int nextRelicId = 1;
 
     public BattleRuntime(EventStream events) {
         this(events, null);
@@ -311,6 +319,7 @@ public class BattleRuntime implements DisposableBean {
             }
             loadouts = List.copyOf(next);
             skillLevels = Map.copyOf(levels);
+            reconcileRelicLinks();
             techniquesOn.clear();
             for (int cid : ids) {
                 if (techniques == null || techniques.contains(cid)) {
@@ -347,11 +356,220 @@ public class BattleRuntime implements DisposableBean {
             }
             loadouts = List.copyOf(Loadouts.of(requests, unboundedRelics));
             skillLevels = Map.copyOf(Loadouts.levelsOf(requests));
+            reconcileRelicLinks();
             // The technique switches are a setting, not part of the equipment: a member who was already in the
             // party keeps theirs, and one who just joined starts with theirs declared.
             techniquesOn.retainAll(members);
             techniquesOn.addAll(members);
             settleEntry();
+            remember();
+            return snapshot();
+        }));
+    }
+
+    // -------------------------------------------------------------- relic library
+
+    /**
+     * Reads the saved relic library in stable id order without changing the battle or its settings.
+     *
+     * @return the saved relics, each with the id and the party member wearing it (if any)
+     */
+    public List<RelicLibraryItemView> relics() {
+        return run(() -> {
+            ensureConfigured();
+            return List.copyOf(relicLibrary);
+        });
+    }
+
+    /**
+     * Saves one concrete relic piece in the library. The piece is validated by the same engine-facing rules a
+     * loadout uses before it receives its never-reused identity.
+     *
+     * @param request the piece's set, slot, star, level, main attribute and sub-attributes
+     * @return the screen afterwards, including the updated library
+     */
+    public Snapshot addRelic(RelicRequest request) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            Loadouts.checkRelic(request, unboundedRelics);
+            if (nextRelicId < 1 || nextRelicId == Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("the relic library cannot allocate another id");
+            }
+            int id = nextRelicId++;
+            List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary);
+            next.add(RelicLibrary.view(id, request, null));
+            relicLibrary = List.copyOf(next);
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Updates one saved relic's stats. A relic's slot is part of its identity and cannot be changed; an equipped
+     * relic's copy on its party member is updated with it, so the next battle uses the new stats.
+     *
+     * @param id      the saved relic
+     * @param request the new piece stats
+     * @return the screen afterwards
+     */
+    public Snapshot updateRelic(int id, RelicRequest request) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            int index = relicIndex(id);
+            RelicLibraryItemView previous = relicLibrary.get(index);
+            if (!Objects.equals(previous.slot(), request == null ? null : request.slot())) {
+                throw new IllegalArgumentException("a relic's slot cannot be changed");
+            }
+            Loadouts.checkRelic(request, unboundedRelics);
+            RelicLibraryItemView updated = RelicLibrary.view(id, request, previous.equippedBy());
+            if (updated.equippedBy() != null) {
+                replaceEquippedRelic(updated.equippedBy(), updated);
+            }
+            List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary);
+            next.set(index, updated);
+            relicLibrary = List.copyOf(next);
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Removes one saved relic from the library. An equipped relic is not removed out from under its wearer:
+     * unequip it first, then delete it.
+     *
+     * @param id the saved relic
+     * @return the screen afterwards
+     */
+    public Snapshot deleteRelic(int id) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            int index = relicIndex(id);
+            RelicLibraryItemView item = relicLibrary.get(index);
+            if (item.equippedBy() != null) {
+                throw new IllegalArgumentException("relic " + id + " is equipped by character "
+                        + item.equippedBy() + "; unequip it before deleting");
+            }
+            List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary);
+            next.remove(index);
+            relicLibrary = List.copyOf(next);
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Puts one saved relic on a party member for the next battle. One library piece can be worn by only one
+     * member; equipping another piece in the same slot replaces the old piece and clears its equipped-by fact.
+     *
+     * @param id  the saved relic
+     * @param cid the party member
+     * @return the screen afterwards
+     */
+    public Snapshot equipRelic(int id, Integer cid) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            if (cid == null) {
+                throw new IllegalArgumentException("a character id is required");
+            }
+            int index = relicIndex(id);
+            RelicLibraryItemView item = relicLibrary.get(index);
+            if (item.equippedBy() != null && !item.equippedBy().equals(cid)) {
+                throw new IllegalArgumentException("relic " + id + " is already equipped by character "
+                        + item.equippedBy());
+            }
+            BattleSession.Loadout target = memberOf(cid);
+            if (target == null) {
+                throw new IllegalArgumentException("not in the party: " + cid);
+            }
+            Loadouts.checkRelic(RelicLibrary.request(item), unboundedRelics);
+
+            List<RelicLibraryItemView> library = new ArrayList<>(relicLibrary);
+            for (int i = 0; i < library.size(); i++) {
+                RelicLibraryItemView other = library.get(i);
+                if (other.id() != id && cid.equals(other.equippedBy())
+                        && Objects.equals(other.slot(), item.slot())) {
+                    library.set(i, RelicLibrary.withEquipped(other, null));
+                }
+            }
+            library.set(index, RelicLibrary.withEquipped(item, cid));
+
+            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
+            for (BattleSession.Loadout member : loadouts) {
+                if (member.cid() != cid) {
+                    next.add(member);
+                    continue;
+                }
+                List<BattleSession.RelicSpec> pieces = new ArrayList<>(member.relics());
+                boolean replaced = false;
+                for (int i = 0; i < pieces.size(); i++) {
+                    if (Objects.equals(pieces.get(i).slot(), item.slot())) {
+                        pieces.set(i, Loadouts.relicSpec(RelicLibrary.request(item)));
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) {
+                    pieces.add(Loadouts.relicSpec(RelicLibrary.request(item)));
+                }
+                next.add(withRelics(member, pieces));
+            }
+            relicLibrary = List.copyOf(library);
+            loadouts = List.copyOf(next);
+            remember();
+            return snapshot();
+        }));
+    }
+
+    /**
+     * Takes a saved relic off the party member wearing it, leaving the piece in the library.
+     *
+     * @param id the saved relic
+     * @return the screen afterwards
+     */
+    public Snapshot unequipRelic(int id) {
+        return publish(run(() -> {
+            ensureConfigured();
+            requireUnlocked();
+            int index = relicIndex(id);
+            RelicLibraryItemView item = relicLibrary.get(index);
+            if (item.equippedBy() == null) {
+                return snapshot();
+            }
+            int cid = item.equippedBy();
+            List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
+            boolean found = false;
+            for (BattleSession.Loadout member : loadouts) {
+                if (member.cid() != cid) {
+                    next.add(member);
+                    continue;
+                }
+                List<BattleSession.RelicSpec> pieces = new ArrayList<>();
+                boolean removed = false;
+                for (BattleSession.RelicSpec spec : member.relics()) {
+                    if (!removed && Objects.equals(spec.slot(), item.slot()) && RelicLibrary.matches(item, spec)) {
+                        removed = true;
+                    } else {
+                        pieces.add(spec);
+                    }
+                }
+                if (!removed) {
+                    throw new IllegalArgumentException("relic " + id + " is not in character " + cid
+                            + "'s current loadout");
+                }
+                found = true;
+                next.add(withRelics(member, pieces));
+            }
+            if (!found) {
+                throw new IllegalArgumentException("the relic's wearer is not in the party: " + cid);
+            }
+            List<RelicLibraryItemView> library = new ArrayList<>(relicLibrary);
+            library.set(index, RelicLibrary.withEquipped(item, null));
+            relicLibrary = List.copyOf(library);
+            loadouts = List.copyOf(next);
             remember();
             return snapshot();
         }));
@@ -712,7 +930,90 @@ public class BattleRuntime implements DisposableBean {
         enemyLevel = demo.enemyLevel();
         stageId = demo.stageId();
         unboundedRelics = false;
+        relicLibrary = List.of();
+        nextRelicId = 1;
         configured = true;
+    }
+
+    /** The library index for a saved relic, or an English refusal naming the id. */
+    private int relicIndex(int id) {
+        for (int i = 0; i < relicLibrary.size(); i++) {
+            if (relicLibrary.get(i).id() == id) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("no such saved relic: " + id);
+    }
+
+    /** The next-battle loadout of a party member, or null when the character is not in the party. */
+    private BattleSession.Loadout memberOf(int cid) {
+        for (BattleSession.Loadout member : loadouts) {
+            if (member.cid() == cid) {
+                return member;
+            }
+        }
+        return null;
+    }
+
+    /** Replaces a member's relics while keeping every other part of that member's loadout. */
+    private static BattleSession.Loadout withRelics(BattleSession.Loadout member,
+                                                     List<BattleSession.RelicSpec> relics) {
+        return new BattleSession.Loadout(member.cid(), member.level(), member.weapon(), List.copyOf(relics),
+                member.exRank(), member.eidolonRank());
+    }
+
+    /** Writes an edited library piece through to the member currently wearing it. */
+    private void replaceEquippedRelic(int cid, RelicLibraryItemView updated) {
+        List<BattleSession.Loadout> next = new ArrayList<>(loadouts.size());
+        boolean foundMember = false;
+        for (BattleSession.Loadout member : loadouts) {
+            if (member.cid() != cid) {
+                next.add(member);
+                continue;
+            }
+            foundMember = true;
+            List<BattleSession.RelicSpec> pieces = new ArrayList<>(member.relics());
+            boolean replaced = false;
+            for (int i = 0; i < pieces.size(); i++) {
+                if (Objects.equals(pieces.get(i).slot(), updated.slot())) {
+                    pieces.set(i, Loadouts.relicSpec(RelicLibrary.request(updated)));
+                    replaced = true;
+                    break;
+                }
+            }
+            if (!replaced) {
+                throw new IllegalArgumentException("relic " + updated.id() + " is not on character " + cid
+                        + "'s current loadout");
+            }
+            next.add(withRelics(member, pieces));
+        }
+        if (!foundMember) {
+            throw new IllegalArgumentException("the relic's wearer is not in the party: " + cid);
+        }
+        loadouts = List.copyOf(next);
+    }
+
+    /**
+     * Drops a library link when a whole-loadout update no longer wears that exact piece. The piece stays in the
+     * library. This keeps the existing equipment editor compatible: it may rewrite a member's relics without
+     * knowing about the library, and can still round-trip an unchanged library piece to keep it equipped.
+     */
+    private void reconcileRelicLinks() {
+        if (relicLibrary.isEmpty()) {
+            return;
+        }
+        List<RelicLibraryItemView> next = new ArrayList<>(relicLibrary.size());
+        for (RelicLibraryItemView item : relicLibrary) {
+            if (item.equippedBy() == null) {
+                next.add(item);
+                continue;
+            }
+            BattleSession.Loadout wearer = memberOf(item.equippedBy());
+            boolean worn = wearer != null && wearer.relics().stream()
+                    .anyMatch(spec -> RelicLibrary.matches(item, spec));
+            next.add(worn ? item : RelicLibrary.withEquipped(item, null));
+        }
+        relicLibrary = List.copyOf(next);
     }
 
     /**
@@ -765,9 +1066,47 @@ public class BattleRuntime implements DisposableBean {
             List<BattleSession.Loadout> savedLoadouts = List.copyOf(Loadouts.of(requests, saved.unboundedRelics()));
             Map<Integer, Map<SkillType, Integer>> savedLevels = new LinkedHashMap<>(Loadouts.levelsOf(requests));
             savedLevels.keySet().retainAll(ids);
+            Map<Integer, BattleSession.Loadout> loadoutByCid = new LinkedHashMap<>();
+            for (BattleSession.Loadout member : savedLoadouts) {
+                loadoutByCid.put(member.cid(), member);
+            }
+            List<RelicLibraryItemView> savedLibrary = new ArrayList<>();
+            if (saved.relicLibrary() != null) {
+                Set<Integer> relicIds = new LinkedHashSet<>();
+                Set<String> wornSlots = new LinkedHashSet<>();
+                int maxId = 0;
+                for (RelicLibraryItemView raw : saved.relicLibrary()) {
+                    RelicLibraryItemView item = RelicLibrary.normalized(raw);
+                    if (item == null || item.id() <= 0 || !relicIds.add(item.id())) {
+                        throw new IllegalArgumentException("the saved relic library has an invalid or duplicate id");
+                    }
+                    // Validate with the engine's lifted ceilings: an inventory piece created while relics were
+                    // unbounded must remain readable even if the switch is currently off.
+                    Loadouts.checkRelic(RelicLibrary.request(item), true);
+                    if (item.equippedBy() != null) {
+                        BattleSession.Loadout wearer = loadoutByCid.get(item.equippedBy());
+                        if (wearer == null || wearer.relics().stream()
+                                .noneMatch(spec -> RelicLibrary.matches(item, spec))) {
+                            throw new IllegalArgumentException("a saved relic is marked equipped by a member not "
+                                    + "wearing it");
+                        }
+                        if (!wornSlots.add(item.equippedBy() + "|" + item.slot())) {
+                            throw new IllegalArgumentException("two saved relics claim the same worn slot");
+                        }
+                    }
+                    maxId = Math.max(maxId, item.id());
+                    savedLibrary.add(item);
+                }
+                int savedNext = saved.nextRelicId() == null ? 0 : saved.nextRelicId();
+                long next = Math.max(1L, Math.max((long) savedNext, (long) maxId + 1));
+                nextRelicId = (int) Math.min(Integer.MAX_VALUE, next);
+            } else {
+                nextRelicId = 1;
+            }
 
             loadouts = savedLoadouts;
             skillLevels = Map.copyOf(savedLevels);
+            relicLibrary = List.copyOf(savedLibrary);
             techniquesOn.clear();
             techniquesOn.addAll(savedTechniques);
             entrant = saved.entrant();
@@ -815,7 +1154,8 @@ public class BattleRuntime implements DisposableBean {
                     member.exRank(), member.eidolonRank()));
         }
         return new PersistedBattleState(PersistedBattleState.CURRENT_VERSION, requests,
-                List.copyOf(techniquesOn), entrant, entryMethod.name(), enemyLevel, stageId, unboundedRelics);
+                List.copyOf(techniquesOn), entrant, entryMethod.name(), enemyLevel, stageId, unboundedRelics,
+                List.copyOf(relicLibrary), nextRelicId);
     }
 
     /**
@@ -1005,7 +1345,7 @@ public class BattleRuntime implements DisposableBean {
                 exRanks(),
                 phase, true,
                 stageId, s.wave(), s.waveCount(), s.roundLimit(), s.roundsLeft(),
-                s.nextTurnIsFree(), s.nextTurnIsExtraTurn());
+                s.nextTurnIsFree(), s.nextTurnIsExtraTurn(), List.copyOf(relicLibrary));
     }
 
     /** The screen while no battle is built: the party and the settings it would start with, and nothing else. */
@@ -1023,7 +1363,7 @@ public class BattleRuntime implements DisposableBean {
                 enemyLevel, BattleSession.enemyLevels(), loadoutsOf(), unboundedRelics,
                 exRanks(),
                 phase, false,
-                stageId, 0, 0, null, null, false, false);
+                stageId, 0, 0, null, null, false, false, List.copyOf(relicLibrary));
     }
 
     /** One technique switch per party member, named the way the camps draw it. */
