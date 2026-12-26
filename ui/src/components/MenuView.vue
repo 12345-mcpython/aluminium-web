@@ -6,7 +6,9 @@ import { useEndgame } from '../composables/useEndgame'
 import { useGear } from '../composables/useGear'
 import { useLibrary } from '../composables/useLibrary'
 import { useSkills } from '../composables/useSkills'
+import { whoLabel } from '../utils/format'
 import PartySheet from './PartySheet.vue'
+import ArchiveImport from './ArchiveImport.vue'
 
 const { go } = useNav()
 const { currentStageLabel } = useEndgame()
@@ -15,6 +17,8 @@ const { openLibrary } = useLibrary()
 const { openSkills } = useSkills()
 
 const showPicker = ref(false)
+const showAccount = ref(false)
+const note = ref('')
 </script>
 
 <template>
@@ -23,7 +27,9 @@ const showPicker = ref(false)
       <h1 class="title">aluminium <small>本地战斗模拟：打一局，也看一局。</small></h1>
       <div class="row">
         <span class="hint">当前队伍</span>
-        <span v-for="t in techniques" :key="t.cid" class="pill ours">{{ t.nameCn || t.name }}</span>
+        <span v-for="t in techniques" :key="t.characterId" class="pill ours">
+          {{ whoLabel(t) }} #{{ t.characterId }}
+        </span>
         <span v-if="snap.stageId != null" class="pill">关卡 {{ currentStageLabel }}</span>
         <span v-else class="pill">敌人等级 {{ snap.enemyLevel }}</span>
         <span class="pill">最多 {{ maxMembers }} 人</span>
@@ -37,7 +43,7 @@ const showPicker = ref(false)
       </button>
       <button class="tile" :disabled="locked" @click="showPicker = true">
         <b>编队</b>
-        <small>选出下一局的队伍与秘技</small>
+        <small>选出下一局的队伍与秘技；新建与删除角色副本</small>
       </button>
       <button class="tile" :disabled="locked" @click="go('settings')">
         <b>设定</b>
@@ -63,11 +69,26 @@ const showPicker = ref(false)
         <b>战报</b>
         <small>一次录制的伤害与复现对照</small>
       </button>
+      <button class="tile" :disabled="locked" @click="showAccount = true">
+        <b>导入账号</b>
+        <small>从归档导入角色、光锥与遗器</small>
+      </button>
     </nav>
+
+    <p v-if="note" class="hint">{{ note }}</p>
 
     <p class="hint">
       打开战斗后按「开始」才真正进行；关闭战斗或战斗结束会直接销毁它，队伍与设定留作下一局。
     </p>
+
+    <Transition name="modal">
+      <ArchiveImport
+        v-if="showAccount"
+        kind="account"
+        @close="showAccount = false"
+        @done="note = $event"
+      />
+    </Transition>
 
     <Transition name="modal">
       <PartySheet v-if="showPicker" @close="showPicker = false" />
@@ -117,6 +138,7 @@ const showPicker = ref(false)
 .tiles .tile:nth-child(6) { animation-delay: 200ms; }
 .tiles .tile:nth-child(7) { animation-delay: 240ms; }
 .tiles .tile:nth-child(8) { animation-delay: 280ms; }
+.tiles .tile:nth-child(9) { animation-delay: 320ms; }
 
 .tile b {
   font-size: 15px;

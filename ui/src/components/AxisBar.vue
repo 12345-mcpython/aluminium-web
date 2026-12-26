@@ -2,23 +2,21 @@
 import { computed } from 'vue'
 import { snap } from '../composables/useSession'
 import { avShown } from '../composables/useBattleFx'
+import { labelsByName } from '../utils/format'
 
 // The order the fight will be taken in, as the engine's own axis: a place per unit, with the action
 // value left to wait. The number is tweened so a turn that was pulled forward slides rather than jumps.
-const cnByName = computed(() => {
-  const map = {}
-  if (!snap.value) return map
-  for (const unit of [...snap.value.party, ...snap.value.summons, ...snap.value.enemies]) {
-    if (unit.nameCn) map[unit.name] = unit.nameCn
-  }
-  return map
-})
+const labelByName = computed(() =>
+  snap.value
+    ? labelsByName([...snap.value.party, ...snap.value.summons, ...snap.value.enemies])
+    : new Map()
+)
 
 const rows = computed(() => {
   if (!snap.value) return []
   return snap.value.axis.map((place) => ({
     name: place.name,
-    cn: cnByName.value[place.name] || place.name,
+    label: labelByName.value.get(place.name) || place.name,
     ours: place.ours,
     gauge: place.gauge,
     shown: avShown.value[place.name] === undefined ? place.actionValue : avShown.value[place.name]
@@ -39,9 +37,9 @@ const extraTurn = computed(() => Boolean(snap.value && snap.value.extraTurn))
         class="chip"
         :class="{ ours: a.ours, now: a.name === nextActor }"
       >
-        <span class="badge">{{ a.cn.slice(0, 1) }}</span>
+        <span class="badge">{{ a.label.slice(0, 1) }}</span>
         <span class="who">
-          {{ a.cn }}
+          {{ a.label }}
           <!-- The turn about to be taken is one the unit earned rather than one the action order handed out. -->
           <em v-if="extraTurn && a.name === nextActor">额外回合</em>
         </span>

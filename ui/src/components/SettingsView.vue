@@ -13,6 +13,7 @@ import {
 } from '../composables/useSession'
 import { useNav } from '../composables/useNav'
 import { useEndgame } from '../composables/useEndgame'
+import { whoLabel } from '../utils/format'
 
 const { go } = useNav()
 const {
@@ -36,13 +37,15 @@ const {
 const enemyLevels = computed(() => (snap.value ? snap.value.enemyLevels : []))
 const exRanks = computed(() => (snap.value ? snap.value.exRanks || [] : []))
 
-const eidolonOf = (cid) => {
-  const member = (snap.value ? snap.value.loadouts || [] : []).find((one) => one.cid === cid)
+const eidolonOf = (id) => {
+  const member = (snap.value ? snap.value.loadouts || [] : []).find((one) => one.id === id)
   return member ? Number(member.eidolonRank) || 0 : 0
 }
 
 const entrantTechniqueOn = computed(() =>
-  (snap.value ? snap.value.techniques : []).some((t) => t.cid === snap.value?.entrant && t.on)
+  (snap.value ? snap.value.techniques : []).some(
+    (t) => t.characterId === snap.value?.entrant && t.on
+  )
 )
 </script>
 
@@ -147,9 +150,14 @@ const entrantTechniqueOn = computed(() =>
     <section class="panel stack">
       <h2 class="section-title">秘技开关</h2>
       <div class="row">
-        <label v-for="t in snap.techniques" :key="t.cid" class="check">
-          <input type="checkbox" :checked="t.on" :disabled="busy" @change="toggleTechnique(t.cid)" />
-          {{ t.nameCn || t.name }}
+        <label v-for="t in snap.techniques" :key="t.characterId" class="check">
+          <input
+            type="checkbox"
+            :checked="t.on"
+            :disabled="busy"
+            @change="toggleTechnique(t.characterId)"
+          />
+          {{ whoLabel(t) }}
         </label>
       </div>
       <small class="hint">开始战斗时生效。</small>
@@ -158,9 +166,9 @@ const entrantTechniqueOn = computed(() =>
     <section class="panel stack">
       <h2 class="section-title">星魂</h2>
       <div class="row">
-        <label v-for="m in partyMembers" :key="m.cid" class="field">
+        <label v-for="m in partyMembers" :key="m.id" class="field">
           {{ m.name }}
-          <select :value="eidolonOf(m.cid)" :disabled="busy" @change="applyEidolon(m.cid, $event.target.value)">
+          <select :value="eidolonOf(m.id)" :disabled="busy" @change="applyEidolon(m.id, $event.target.value)">
             <option v-for="n in 7" :key="n" :value="n - 1">
               {{ n === 1 ? '未激活' : '星魂 ' + (n - 1) }}
             </option>
@@ -173,14 +181,14 @@ const entrantTechniqueOn = computed(() =>
     <section v-if="exRanks.length" class="panel stack">
       <h2 class="section-title">奇缘星魂</h2>
       <div class="row">
-        <label v-for="e in exRanks" :key="e.cid" class="check" :title="e.rankDesc">
+        <label v-for="e in exRanks" :key="e.characterId" class="check" :title="e.rankDesc">
           <input
             type="checkbox"
             :checked="e.on"
             :disabled="busy"
-            @change="toggleExRank(e.cid, $event.target.checked)"
+            @change="toggleExRank(e.characterId, $event.target.checked)"
           />
-          {{ e.nameCn || e.name }} · {{ e.rankName }}
+          {{ whoLabel(e) }} · {{ e.rankName }}
         </label>
       </div>
       <small class="hint">奇缘星魂独立于普通星魂，开始战斗时生效。</small>
@@ -194,11 +202,11 @@ const entrantTechniqueOn = computed(() =>
           <select :value="snap.entrant" :disabled="busy" @change="applyEntrant($event.target.value)">
             <option
               v-for="t in snap.techniques"
-              :key="t.cid"
-              :value="t.cid"
+              :key="t.characterId"
+              :value="t.characterId"
               :disabled="snap.entryMethod === 'TECHNIQUE' && !t.on"
             >
-              {{ t.nameCn || t.name }}
+              {{ whoLabel(t) }}
             </option>
           </select>
         </label>

@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { elLabel, elStyle, keyOf, pct, ratio, whole } from '../utils/format'
+import { elLabel, elStyle, keyOf, pct, ratio, whole, whoLabel } from '../utils/format'
 
 const props = defineProps({
   unit: { type: Object, required: true },
@@ -48,7 +48,7 @@ const weakHit = computed(
     @click="$emit('pick', unit)"
   >
     <div class="unit-head">
-      <span class="name">{{ unit.nameCn || unit.name }}</span>
+      <span class="name">{{ whoLabel(unit) }}</span>
       <span v-if="unit.toughnessElement" class="el" :style="elStyle(unit.toughnessElement)">
         {{ elLabel(unit.toughnessElement) }}
       </span>

@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { api } from '../api'
 import { useNav } from './useNav'
+import { whoLabel } from '../utils/format'
 
 // The server owns the battle, so the screen is a follower: one snapshot, pushed over SSE and
 // replaced by whatever an action answers with.
@@ -39,16 +40,22 @@ async function run(action) {
 const techniques = computed(() => (snap.value ? snap.value.techniques : []))
 const maxMembers = computed(() => (snap.value ? snap.value.maxMembers : 3))
 
-// A party member's name, as the camps draw it; the id is all we have for one that is not in the party.
-function memberName(cid) {
-  const found = techniques.value.find((t) => t.cid === cid)
-  return found ? found.nameCn || found.name : '#' + cid
+// Every created character copy, in creation order. The id names one saved copy; the cid names only the
+// game-data template, which several independent copies may share.
+const characters = computed(() => (snap.value ? snap.value.characters || [] : []))
+
+// A created character's name and path, as the data states them; the id is all we have for one that no
+// longer exists.
+function memberName(id) {
+  const found = characters.value.find((one) => one.id === id)
+  return found ? whoLabel(found) : '#' + id
 }
 
 const partyMembers = computed(() =>
   (snap.value ? snap.value.loadouts || [] : []).map((member) => ({
+    id: member.id,
     cid: member.cid,
-    name: memberName(member.cid)
+    name: memberName(member.id)
   }))
 )
 
@@ -75,20 +82,32 @@ const startBattle = () => run(() => api.start())
 // Closing it destroys it. The party, the equipment, the levels and the settings stay for the next one.
 const closeBattle = () => run(() => api.close())
 
-// The picker names the party the NEXT battle is built with; it never starts a fight.
+// The picker names the party the NEXT battle is built with, by created-character id; it never starts a fight.
 const applyParty = (ids, techs) => run(() => api.party([...ids], [...techs]))
 
 const applyEnemyLevel = (level) => run(() => api.settings({ enemyLevel: Number(level) }))
 const setUnboundedRelics = (value) => run(() => api.settings({ unboundedRelics: Boolean(value) }))
 
-const toggleTechnique = (cid) => run(() => api.technique(cid))
-const toggleExRank = (cid, on) => run(() => api.exRank(cid, on))
-const applyEidolon = (cid, rank) => run(() => api.eidolon(cid, Number(rank)))
-const applyEntrant = (cid) => run(() => api.entrant(Number(cid), snap.value.entryMethod))
+const toggleTechnique = (characterId) => run(() => api.technique(characterId))
+const toggleExRank = (characterId, on) => run(() => api.exRank(characterId, on))
+const applyEidolon = (characterId, rank) => run(() => api.eidolon(characterId, Number(rank)))
+const applyEntrant = (characterId) => run(() => api.entrant(Number(characterId), snap.value.entryMethod))
 const applyEntryMethod = (method) => run(() => api.entrant(snap.value.entrant, method))
 const applyStage = (stageId) => run(() => api.stage(stageId))
 const applyLoadouts = (members) => run(() => api.loadouts(members))
 const applyLevels = (levels) => run(() => api.levels(levels))
+
+// A new copy starts outside the party, with no light cone or relics of its own.
+const createCharacter = (cid, level) =>
+  run(() =>
+    api.createCharacter(
+      cid,
+      level === null || level === undefined || level === '' ? null : Number(level)
+    )
+  )
+
+// Deleting a copy takes it out of the party and hands its relics back to the library, unequipped.
+const deleteCharacter = (id) => run(() => api.deleteCharacter(id))
 
 // --------------------------------------------------------------- auto play
 
@@ -151,6 +170,7 @@ export {
   locked,
   techniques,
   maxMembers,
+  characters,
   partyMembers,
   memberName,
   run,
@@ -173,7 +193,9 @@ export {
   applyEntryMethod,
   applyStage,
   applyLoadouts,
-  applyLevels
+  applyLevels,
+  createCharacter,
+  deleteCharacter
 }
 
 export function useSession() {
@@ -189,6 +211,7 @@ export function useSession() {
     locked,
     techniques,
     maxMembers,
+    characters,
     partyMembers,
     memberName,
     run,
@@ -199,6 +222,8 @@ export function useSession() {
     forget,
     filter,
     ultra,
+    order,
+    toggleAuto,
     openBattle,
     startBattle,
     closeBattle,
@@ -212,6 +237,8 @@ export function useSession() {
     applyEntryMethod,
     applyStage,
     applyLoadouts,
-    applyLevels
+    applyLevels,
+    createCharacter,
+    deleteCharacter
   }
 }

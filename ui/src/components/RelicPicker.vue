@@ -9,7 +9,7 @@ import { useLibrary } from '../composables/useLibrary'
 // A piece is put on with the library's own command, so it keeps its id and the one it replaces stays in the bag.
 const props = defineProps({
   slot: { type: String, default: '' },
-  cid: { type: Number, default: 0 }
+  characterId: { type: Number, default: 0 }
 })
 const emit = defineEmits(['close'])
 
@@ -52,7 +52,7 @@ const engine = computed(() => {
   if (!item) return null
   const single = previews.value[item.id]
   if (single !== undefined) return single
-  return item.equippedBy === props.cid ? gear.previewRelic(item.slot) : null
+  return item.equippedBy === props.characterId ? gear.previewRelic(item.slot) : null
 })
 
 watch(current, (item) => {
@@ -66,18 +66,18 @@ const setEffects = computed(() => {
   return set ? set.effects : []
 })
 
-const mine = computed(() => current.value && current.value.equippedBy === props.cid)
+const mine = computed(() => current.value && current.value.equippedBy === props.characterId)
 const taken = computed(
   () =>
     current.value &&
     current.value.equippedBy !== null &&
     current.value.equippedBy !== undefined &&
-    current.value.equippedBy !== props.cid
+    current.value.equippedBy !== props.characterId
 )
 
 // The worn piece comes up first, so the sheet opens on what is there rather than on a stranger.
 function firstPick() {
-  const worn = items.value.find((item) => item.equippedBy === props.cid)
+  const worn = items.value.find((item) => item.equippedBy === props.characterId)
   picked.value = worn ? worn.id : items.value.length ? items.value[0].id : 0
 }
 
@@ -91,7 +91,7 @@ async function equip() {
   const item = current.value
   if (!item) return
   error.value = ''
-  const ok = await lib.equip(item.id, props.cid)
+  const ok = await lib.equip(item.id, props.characterId)
   if (ok) {
     gear.requestPreview()
     emit('close')
@@ -120,7 +120,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div class="picker-head">
         <h2 class="title">
           换遗器
-          <small>{{ memberName(cid) }} · 遗器在背包里新建与修改</small>
+          <small>{{ memberName(characterId) }} #{{ characterId }} · 遗器在背包里新建与修改</small>
         </h2>
         <div class="row tight">
           <button class="btn sm ghost" @click="lib.openLibrary()">遗器背包</button>
@@ -148,7 +148,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             class="thumb"
             :class="[
               'star' + item.star,
-              { on: item.id === picked, mine: item.equippedBy === cid, taken: item.equippedBy != null && item.equippedBy !== cid }
+              { on: item.id === picked, mine: item.equippedBy === characterId, taken: item.equippedBy != null && item.equippedBy !== characterId }
             ]"
             @click="picked = item.id"
           >
@@ -157,9 +157,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <span
                 v-if="item.equippedBy != null"
                 class="t-badge"
-                :class="{ mine: item.equippedBy === cid }"
+                :class="{ mine: item.equippedBy === characterId }"
               >
-                {{ item.equippedBy === cid ? '已装备' : lib.wearerName(item.equippedBy) }}
+                {{
+                  item.equippedBy === characterId
+                    ? '已装备'
+                    : lib.wearerName(item.equippedBy) + ' #' + item.equippedBy
+                }}
               </span>
             </span>
             <span class="t-mid">
@@ -188,7 +192,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </div>
             <p class="d-set">{{ lib.setName(current.setId) }}</p>
             <p v-if="current.equippedBy != null" class="pill" :class="{ ours: mine }">
-              {{ mine ? memberName(cid) + ' 装备中' : lib.wearerName(current.equippedBy) + ' 装备中' }}
+              {{
+                mine
+                  ? memberName(characterId) + ' #' + characterId + ' 装备中'
+                  : lib.wearerName(current.equippedBy) + ' #' + current.equippedBy + ' 装备中'
+              }}
             </p>
             <p v-else class="pill">未装备</p>
 
@@ -232,14 +240,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 :disabled="disabled || mine || taken"
                 @click="equip()"
               >
-                装备给 {{ memberName(cid) }}
+                装备给 {{ memberName(characterId) }} #{{ characterId }}
               </button>
               <button v-if="mine" class="btn" :disabled="disabled" @click="takeOff()">卸下</button>
               <p v-if="taken" class="hint">
-                这件正被 {{ lib.wearerName(current.equippedBy) }} 装备，要先在那位队员身上卸下才能换过来。
+                这件正被 {{ lib.wearerName(current.equippedBy) }} #{{ current.equippedBy }} 装备，要先在那位角色身上卸下才能换过来。
               </p>
-              <p v-else-if="mine" class="hint">这件已经穿在 {{ memberName(cid) }} 身上。</p>
-              <p v-else class="hint">装备后会换下该队员同部位的遗器，被换下的那件留在背包里。</p>
+              <p v-else-if="mine" class="hint">
+                这件已经穿在 {{ memberName(characterId) }} #{{ characterId }} 身上。
+              </p>
+              <p v-else class="hint">装备后会换下该角色同部位的遗器，被换下的那件留在背包里。</p>
             </div>
           </template>
           <p v-else class="hint">点击左边的遗器查看详情。</p>

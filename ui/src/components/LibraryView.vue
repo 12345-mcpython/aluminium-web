@@ -1,15 +1,22 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { busy, locked } from '../composables/useSession'
 import { useNav } from '../composables/useNav'
 import { useLibrary } from '../composables/useLibrary'
 import RelicFields from './RelicFields.vue'
+import ArchiveImport from './ArchiveImport.vue'
 
 const { go } = useNav()
 const lib = useLibrary()
 
 // The server refuses every change while a battle is running or finished, so the buttons say so first.
 const disabled = computed(() => locked.value || busy.value)
+
+// --------------------------------------------------------------- import
+
+// The sheet itself lives in ArchiveImport; this page only opens it and says what came back.
+const showImport = ref(false)
+const note = ref('')
 </script>
 
 <template>
@@ -21,12 +28,16 @@ const disabled = computed(() => locked.value || busy.value)
       </h1>
       <div class="row">
         <button class="btn primary" :disabled="disabled" @click="lib.openCreate()">新建遗器</button>
+        <button class="btn" :disabled="disabled" @click="showImport = true">导入遗器</button>
         <button class="btn ghost" @click="go('menu')">返回主界面</button>
       </div>
     </header>
 
+    <p v-if="note" class="hint">{{ note }}</p>
+
     <div class="panel filters">
       <div class="chips">
+        <span class="hint">部位</span>
         <button
           class="btn sm"
           :class="{ chosen: !lib.slotFilter.value }"
@@ -45,6 +56,7 @@ const disabled = computed(() => locked.value || busy.value)
         </button>
       </div>
       <div class="chips">
+        <span class="hint">装备</span>
         <button class="btn sm" :class="{ chosen: !lib.wornFilter.value }" @click="lib.pickWorn('')">
           全部
         </button>
@@ -63,6 +75,56 @@ const disabled = computed(() => locked.value || busy.value)
           已装备
         </button>
       </div>
+      <div class="chips">
+        <span class="hint">副词条</span>
+        <button
+          v-for="n in lib.subCountOptions"
+          :key="n"
+          class="btn sm"
+          :class="{ chosen: lib.subCountFilter.value.includes(n) }"
+          @click="lib.toggleSubCount(n)"
+        >
+          {{ n === 0 ? '无副词条' : n + ' 条' }}
+        </button>
+      </div>
+      <div class="chips">
+        <span class="hint">主词条</span>
+        <button
+          v-for="type in lib.mainStatOptions.value"
+          :key="type"
+          class="btn sm"
+          :class="{ chosen: lib.mainFilter.value.includes(type) }"
+          @click="lib.toggleMain(type)"
+        >
+          {{ lib.attrName(type) }}
+        </button>
+      </div>
+      <div class="sets">
+        <span class="hint">套装</span>
+        <div class="set-groups">
+          <div v-for="group in lib.setGroups.value" :key="group.key" class="chips">
+            <span class="hint">{{ group.label }}（{{ group.sets.length }}）</span>
+            <button
+              v-for="s in group.sets"
+              :key="s.id"
+              class="btn sm"
+              :class="{ chosen: lib.setFilter.value.includes(s.id) }"
+              @click="lib.toggleSet(s.id)"
+            >
+              {{ s.nameCn || s.name }}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="hint">
+          符合条件 {{ lib.pieces.value.length }} 件 / 背包共 {{ lib.total.value }} 件；同一条件内多选是「或」，各条件之间是「且」。
+        </span>
+        <button v-if="lib.activeFilters.value" class="btn sm ghost" @click="lib.clearFilters()">
+          清空筛选
+        </button>
+      </div>
+      <p v-if="lib.filterError.value" class="error">{{ lib.filterError.value }}</p>
     </div>
 
     <section class="panel stack">
@@ -100,16 +162,22 @@ const disabled = computed(() => locked.value || busy.value)
           <b>{{ lib.slotName(item.slot) }}</b>
           <span class="stars">{{ '★'.repeat(item.star) }}</span>
           <span class="tag">等级 {{ item.level }}</span>
-          <span v-if="lib.worn(item)" class="pill ours">{{ lib.wearerName(item.equippedBy) }}</span>
+          <span v-if="lib.worn(item)" class="pill ours">
+            {{ lib.wearerName(item.equippedBy) }} #{{ item.equippedBy }}
+          </span>
           <span v-else class="pill">未装备</span>
         </div>
 
         <p class="set">{{ lib.setName(item.setId) }}</p>
-        <p class="hint">主词条 {{ lib.attrName(item.main) }}</p>
+        <p class="hint">
+          主词条 {{ lib.attrName(item.main) }}
+          <b v-if="lib.mainValue(item)" class="value">{{ lib.mainValue(item) }}</b>
+        </p>
 
         <ul class="lines">
           <li v-for="(sub, j) in item.subs" :key="j">
             <span>{{ lib.attrName(sub.type) }}</span>
+            <b v-if="lib.subValue(item, j)" class="value">{{ lib.subValue(item, j) }}</b>
             <span class="hint">强化 {{ sub.promoteLevel }} · 词条等级 {{ sub.attributeLevel }}</span>
           </li>
           <li v-if="!item.subs.length" class="hint">没有副词条</li>
@@ -145,19 +213,19 @@ const disabled = computed(() => locked.value || busy.value)
         <p v-if="lib.worn(item)" class="hint">已装备的遗器要先卸下才能删除。</p>
 
         <div v-if="lib.equipFor.value === item.id" class="pick">
-          <span class="hint">装备给（会换下该队员同部位的遗器）</span>
+          <span class="hint">装备给（会换下该角色同部位的遗器）</span>
           <div v-if="lib.wearers.value.length" class="row tight">
             <button
               v-for="m in lib.wearers.value"
-              :key="m.cid"
+              :key="m.id"
               class="btn sm"
               :disabled="disabled"
-              @click="lib.equip(item.id, m.cid)"
+              @click="lib.equip(item.id, m.id)"
             >
-              {{ m.name }}
+              {{ m.name }} #{{ m.id }}
             </button>
           </div>
-          <p v-else class="hint">队伍里还没有人。</p>
+          <p v-else class="hint">还没有创建任何角色。</p>
         </div>
       </article>
     </TransitionGroup>
@@ -202,6 +270,15 @@ const disabled = computed(() => locked.value || busy.value)
         </div>
       </div>
     </Transition>
+
+    <Transition name="modal">
+      <ArchiveImport
+        v-if="showImport"
+        kind="relics"
+        @close="showImport = false"
+        @done="note = $event"
+      />
+    </Transition>
   </main>
 </template>
 
@@ -223,6 +300,34 @@ const disabled = computed(() => locked.value || busy.value)
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* The set list is long: it scrolls inside the panel instead of pushing the pieces off the screen. The two
+   groups sit in one block because they are one criterion on the wire. */
+.sets {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sets > .hint {
+  flex: none;
+  min-width: 3.2em;
+  padding-top: 5px;
+}
+
+.set-groups {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.chips > .hint {
+  align-self: center;
+  min-width: 3.2em;
 }
 
 .pieces {
@@ -275,6 +380,14 @@ const disabled = computed(() => locked.value || busy.value)
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 10px;
+}
+
+/* The engine's number for a line: it sits beside the name, and the level text keeps the right edge. */
+.value {
+  margin-right: auto;
+  color: var(--ours);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .pick {

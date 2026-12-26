@@ -1,14 +1,14 @@
 import { computed, ref } from 'vue'
 import { api } from '../api'
 import { clampInt } from '../utils/format'
-import { snap, memberName, applyLoadouts, error, busy } from './useSession'
+import { snap, characters, memberName, applyLoadouts, error, busy } from './useSession'
 import { useNav } from './useNav'
 
-// The light cones, drafted against the party the NEXT battle is built with. Relics are not drafted here: they
-// live in the relic library and are equipped from there. The numbers on these screens are never computed here:
-// they are the engine's answer to a preview request.
+// The light cones, drafted per created character. Relics are not drafted here: they live in the relic
+// library and are equipped from there. The numbers on these screens are never computed here: they are the
+// engine's answer to a preview request.
 const catalog = ref(null)
-const gearCid = ref(0)
+const gearId = ref(0)
 const drafts = ref({})
 const preview = ref(null)
 const previewError = ref('')
@@ -17,7 +17,7 @@ const weaponQuery = ref('')
 const weaponPath = ref('')
 const gearApplied = ref(false)
 
-// Which party the drafts on screen were built for, so the two equipment screens share one set of drafts and
+// Which roster the drafts on screen were built for, so the two equipment screens share one set of drafts and
 // a cone changed on one is still there on the other.
 let draftsKey = ''
 let previewTimer = null
@@ -26,17 +26,22 @@ let previewSeq = 0
 const slotList = computed(() => (catalog.value ? catalog.value.slots : []))
 const slotName = (slot) => (catalog.value && catalog.value.slotNames[slot]) || slot
 const attrName = (type) => (catalog.value && catalog.value.attributes[type]) || type
-const draft = computed(() => drafts.value[gearCid.value] || null)
+const draft = computed(() => drafts.value[gearId.value] || null)
 
+// Every created character may be equipped here, in the party or not: copies outside the party are built up
+// on their own and swapped in later.
 const gearMembers = computed(() =>
-  (snap.value ? snap.value.loadouts || [] : []).map((member) => ({
-    cid: member.cid,
-    name: memberName(member.cid)
+  characters.value.map((one) => ({
+    id: one.id,
+    cid: one.cid,
+    name: memberName(one.id),
+    inParty: Boolean(one.inParty)
   }))
 )
 
 function draftFrom(member) {
   const next = {
+    id: member.id,
     cid: member.cid,
     level: member.level,
     eidolonRank: Number(member.eidolonRank) || 0,
@@ -65,22 +70,24 @@ async function loadCatalog() {
   }
 }
 
-// Both equipment screens read the SAME drafts, and only rebuild them when the party itself changed.
+// Both equipment screens read the SAME drafts, and only rebuild them when the roster itself changed.
 function enterGear() {
-  const key = (snap.value.loadouts || []).map((member) => member.cid).join(',')
+  const list = characters.value
+  const key = list.map((one) => one.id).join(',')
   if (key !== draftsKey) {
     const next = {}
-    for (const member of snap.value.loadouts || []) {
-      next[member.cid] = draftFrom(member)
+    for (const member of list) {
+      next[member.id] = draftFrom(member)
     }
     drafts.value = next
     draftsKey = key
-    gearCid.value = snap.value.partyIds.length ? snap.value.partyIds[0] : 0
+    const inParty = list.find((one) => one.inParty)
+    gearId.value = inParty ? inParty.id : list.length ? list[0].id : 0
   } else {
     // The settings screen can change these beside the gear drafts; keep the drafts on the latest choice so
     // applying equipment does not send an older EX rank or Eidolon rank back.
-    for (const member of snap.value.loadouts || []) {
-      const one = drafts.value[member.cid]
+    for (const member of list) {
+      const one = drafts.value[member.id]
       if (one) {
         one.exRank = Boolean(member.exRank)
         one.eidolonRank = Number(member.eidolonRank) || 0
@@ -110,11 +117,12 @@ async function openRelic() {
   useNav().go('relic')
 }
 
-// The wire carries a member's light cone, level, ranks and skill levels. The relics it wears are not part of
-// this request: the server reads them from the library, so nothing here can set, replace or clear a piece.
+// The wire carries one created character's light cone, level, ranks and skill levels, named by its own id.
+// The relics it wears are not part of this request: the server reads them from the library, so nothing here
+// can set, replace or clear a piece.
 function toRequest(one, levels) {
   return {
-    cid: one.cid,
+    characterId: one.id,
     level: one.level,
     exRank: Boolean(one.exRank),
     eidolonRank: Number(one.eidolonRank) || 0,
@@ -137,7 +145,7 @@ function requestPreview() {
 }
 
 async function runPreview() {
-  const one = drafts.value[gearCid.value]
+  const one = drafts.value[gearId.value]
   if (!one) {
     preview.value = null
     return
@@ -163,26 +171,21 @@ async function runPreview() {
   }
 }
 
-function pickMember(cid) {
-  gearCid.value = cid
+function pickMember(id) {
+  gearId.value = id
   preview.value = null
   previewError.value = ''
   requestPreview()
 }
 
-// The equipment is applied when a battle is BUILT, so applying it names what the NEXT battle wears. The skill
-// levels go with it: the server rebuilds them from this request, so a member left out would lose theirs.
+// The equipment is applied when a battle is BUILT, so applying it names what the NEXT battle wears. Only
+// the character on screen is sent: every other copy keeps its own configuration. The skill levels go with
+// it, because the server rebuilds them from this request.
 async function applyGear() {
-  const worn = snap.value.loadouts || []
-  const members = snap.value.partyIds
-    .map((cid) => drafts.value[cid])
-    .filter(Boolean)
-    .map((one) => {
-      const member = worn.find((candidate) => candidate.cid === one.cid)
-      return toRequest(one, member ? member.skillLevels : null)
-    })
-  const ok = await applyLoadouts(members)
-  gearApplied.value = ok
+  const one = drafts.value[gearId.value]
+  if (!one) return
+  const saved = characters.value.find((member) => member.id === one.id)
+  gearApplied.value = await applyLoadouts([toRequest(one, saved ? saved.skillLevels : null)])
 }
 
 // ------------------------------------------------------------- light cone
@@ -234,6 +237,7 @@ const weaponOptions = computed(() => {
 // One group per path, so one long list reads as a few short ones. The cone already worn stays selectable even
 // when the filter hides it, so the box never reads as "nothing equipped".
 const weaponGroups = computed(() => {
+  if (!catalog.value) return []
   const groups = new Map()
   for (const w of weaponOptions.value) {
     if (!groups.has(w.type)) groups.set(w.type, [])
@@ -266,7 +270,7 @@ const weaponRankInfo = computed(() => {
 })
 
 function pickWeapon(id) {
-  const one = drafts.value[gearCid.value]
+  const one = drafts.value[gearId.value]
   if (!id) {
     one.weapon = null
   } else {
@@ -282,31 +286,35 @@ function pickWeapon(id) {
 }
 
 function setWeaponLevel(value) {
-  const one = drafts.value[gearCid.value]
+  const one = drafts.value[gearId.value]
   one.weapon.level = clampInt(value, 1, 80)
   requestPreview()
 }
 
 function setWeaponPromoted(value) {
-  const one = drafts.value[gearCid.value]
+  const one = drafts.value[gearId.value]
   one.weapon.promoted = Boolean(value)
   requestPreview()
 }
 
 function setWeaponRank(value) {
-  const one = drafts.value[gearCid.value]
+  const one = drafts.value[gearId.value]
   one.weapon.rank = clampInt(value, 1, 5)
   requestPreview()
 }
 
 // ----------------------------------------------------------------- preview
 
-// The relic the engine built for one slot, out of what this member wears in the library.
+// The relic the engine built for one slot, out of what this character wears in the library.
 const previewRelic = (slot) =>
   preview.value ? preview.value.relics.find((relic) => relic.slot === slot) || null : null
 
-const affixText = (affix) =>
-  affix.percent ? (affix.value * 100).toFixed(1).replace(/\.0$/, '') + '%' : Math.round(affix.value)
+// The engine's own number for one affix, as the screen writes it: a ratio is a percentage with two
+// decimals, a plain number - speed among them - with one.
+const affixText = (affix) => {
+  if (!affix) return ''
+  return affix.percent ? (affix.value * 100).toFixed(2) + '%' : affix.value.toFixed(1)
+}
 
 const grantText = (grant) =>
   grant.percent ? (grant.value * 100).toFixed(1).replace(/\.0$/, '') + '%' : Math.round(grant.value)
@@ -325,7 +333,7 @@ const weaponNameOf = (id) => {
 export function useGear() {
   return {
     catalog,
-    gearCid,
+    gearId,
     drafts,
     draft,
     preview,

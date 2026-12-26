@@ -21,7 +21,7 @@ const disabled = computed(() => locked.value || gear.busy.value)
 
 // The saved piece this member wears in one slot, and what the engine built for it. Relics are not drafted here:
 // a piece is put on with the library's own command, so it keeps its id and the one it replaces stays in the bag.
-const pieceIn = (slot) => lib.pieceIn(gear.gearCid.value, slot)
+const pieceIn = (slot) => lib.pieceIn(gear.gearId.value, slot)
 const affixOf = (slot) => gear.previewRelic(slot)
 
 // The sheet that puts a piece on: which slot it was opened for, and whether it is up at all.
@@ -59,16 +59,17 @@ async function takeOff(slot) {
     <div class="panel members">
       <button
         v-for="m in gear.gearMembers.value"
-        :key="m.cid"
+        :key="m.id"
         class="btn"
-        :class="{ chosen: m.cid === gear.gearCid.value }"
-        @click="gear.pickMember(m.cid)"
+        :class="{ chosen: m.id === gear.gearId.value }"
+        @click="gear.pickMember(m.id)"
       >
         {{ m.name }}
+        <span class="tag" :class="{ ours: m.inParty }">#{{ m.id }}</span>
       </button>
     </div>
 
-    <p v-if="!gear.draft.value" class="empty">队伍里还没有人。</p>
+    <p v-if="!gear.draft.value" class="empty">还没有创建任何角色。</p>
 
     <!-- ------------------------------------------------------------ 光锥 -->
     <div v-else-if="!isRelic" class="panel stack">
@@ -256,13 +257,14 @@ async function takeOff(slot) {
       </button>
       <button class="btn ghost lg" @click="go('menu')">返回主界面</button>
       <span v-if="gear.gearApplied.value" class="hint">已应用，开始战斗时生效。</span>
+      <span v-else class="hint">只应用上面选中的角色；其他角色保持各自的配置。</span>
     </div>
 
     <Transition name="modal">
       <RelicPicker
         v-if="picking"
         :slot="pickSlot"
-        :cid="gear.gearCid.value"
+        :character-id="gear.gearId.value"
         @close="picking = false"
       />
     </Transition>

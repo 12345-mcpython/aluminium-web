@@ -19,7 +19,7 @@ import { useBattleFx } from '../composables/useBattleFx'
 import { useEndgame } from '../composables/useEndgame'
 import { useGear } from '../composables/useGear'
 import { useLibrary } from '../composables/useLibrary'
-import { keyOf } from '../utils/format'
+import { keyOf, labelsByName } from '../utils/format'
 import AxisBar from './AxisBar.vue'
 import CommandPanel from './CommandPanel.vue'
 import LogPanel from './LogPanel.vue'
@@ -43,16 +43,13 @@ const chosenSkill = computed(() => skills.value.find((s) => s.slot === chosenSlo
 const chosenElement = computed(() => (chosenSkill.value ? chosenSkill.value.element : ''))
 const nextActor = computed(() => (snap.value ? snap.value.nextActor : ''))
 
-// The Chinese name of whoever the engine named, for the rows that carry only the English one.
-const cnByName = computed(() => {
-  const map = {}
-  if (!snap.value) return map
-  for (const unit of [...snap.value.party, ...snap.value.summons, ...snap.value.enemies]) {
-    if (unit.nameCn) map[unit.name] = unit.nameCn
-  }
-  return map
-})
-const cnOf = (name) => cnByName.value[name] || name
+// The label of whoever the engine named, for the rows that carry only the English one.
+const labelByName = computed(() =>
+  snap.value
+    ? labelsByName([...snap.value.party, ...snap.value.summons, ...snap.value.enemies])
+    : new Map()
+)
+const labelOf = (name) => labelByName.value.get(name) || name
 
 // Our own turn has to be ordered before it can be taken: an inserted ultimate is not a turn.
 const needsOrder = computed(() => Boolean(snap.value && snap.value.awaitingOrders && !snap.value.hasOrders))
@@ -140,17 +137,23 @@ const pips = computed(() => {
       </header>
 
       <ul class="standby-members">
-        <li v-for="(m, i) in snap.loadouts || []" :key="m.cid" :style="{ '--i': i }">
-          <b>{{ memberName(m.cid) }}</b>
+        <li v-for="(m, i) in snap.loadouts || []" :key="m.id" :style="{ '--i': i }">
+          <b>{{ memberName(m.id) }}</b>
+          <span class="tag">#{{ m.id }}</span>
           <span class="pill">等级 {{ m.level }}</span>
           <span v-if="m.eidolonRank" class="pill">星魂 {{ m.eidolonRank }}</span>
           <span class="pill">{{ m.weaponId ? weaponNameOf(m.weaponId) : '不装备光锥' }}</span>
-          <span class="pill">遗器 {{ wornPieces(m.cid).length }} 件</span>
-          <p v-if="wornPieces(m.cid).length" class="hint">
-            {{ wornPieces(m.cid).map((r) => setName(r.setId)).join(' · ') }}
+          <span class="pill">遗器 {{ wornPieces(m.id).length }} 件</span>
+          <p v-if="wornPieces(m.id).length" class="hint">
+            {{ wornPieces(m.id).map((r) => setName(r.setId)).join(' · ') }}
           </p>
-          <span v-if="(snap.techniques || []).some((t) => t.cid === m.cid && t.on)" class="tag ours">秘技</span>
-          <span v-if="snap.entrant === m.cid" class="tag warn">入场者</span>
+          <span
+            v-if="(snap.techniques || []).some((t) => t.characterId === m.id && t.on)"
+            class="tag ours"
+          >
+            秘技
+          </span>
+          <span v-if="snap.entrant === m.id" class="tag warn">入场者</span>
         </li>
       </ul>
 
@@ -179,7 +182,7 @@ const pips = computed(() => {
               <i v-for="(on, i) in pips" :key="i" :class="{ on }"></i>
             </i>
           </span>
-          <span v-if="nextActor" class="pill warn">下一位 {{ cnOf(nextActor) }}</span>
+          <span v-if="nextActor" class="pill warn">下一位 {{ labelOf(nextActor) }}</span>
         </div>
         <div class="actions">
           <button class="btn primary" :disabled="busy || snap.over || needsOrder" @click="advance()">

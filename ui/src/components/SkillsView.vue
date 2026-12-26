@@ -1,11 +1,20 @@
 <script setup>
-import { partyMembers, busy } from '../composables/useSession'
+import { characters, busy } from '../composables/useSession'
 import { useNav } from '../composables/useNav'
 import { useSkills } from '../composables/useSkills'
-import { elLabel, elStyle } from '../utils/format'
+import { attackTypeCn, effectCn, elLabel, elStyle, whoLabel } from '../utils/format'
 
 const { go } = useNav()
 const skills = useSkills()
+
+// What a row's own attack type and effect are, in the words the tables carry; a row that states neither
+// (a memosprite level row, say) has no such line.
+const kindLine = (s) => {
+  const parts = []
+  if (s.attackType) parts.push('类型 ' + attackTypeCn(s.attackType))
+  if (s.effect) parts.push('效果 ' + effectCn(s.effect))
+  return parts.join(' · ')
+}
 </script>
 
 <template>
@@ -17,13 +26,14 @@ const skills = useSkills()
 
     <div class="panel members">
       <button
-        v-for="m in partyMembers"
-        :key="m.cid"
+        v-for="m in characters"
+        :key="m.id"
         class="btn"
-        :class="{ chosen: m.cid === skills.skillCid.value }"
-        @click="skills.pickSkillMember(m.cid)"
+        :class="{ chosen: m.id === skills.skillId.value }"
+        @click="skills.pickSkillMember(m.id)"
       >
-        {{ m.name }}
+        {{ whoLabel(m) }}
+        <span class="tag" :class="{ ours: m.inParty }">#{{ m.id }}</span>
       </button>
     </div>
 
@@ -35,7 +45,8 @@ const skills = useSkills()
 
     <template v-if="skills.skillBook.value">
       <p class="hint">
-        {{ skills.memberName(skills.skillCid.value) }} · 等级 {{ skills.skillBook.value.level }} · 共
+        {{ skills.memberName(skills.skillId.value) }} #{{ skills.skillId.value }} · 等级
+        {{ skills.skillBook.value.level }} · 共
         {{ skills.skillBook.value.skills.length }} 条技能数据
       </p>
 
@@ -68,7 +79,7 @@ const skills = useSkills()
           </div>
 
           <p>{{ s.description }}</p>
-          <p class="hint">类型 {{ s.attackType }} · 效果 {{ s.effect }}</p>
+          <p v-if="kindLine(s)" class="hint">{{ kindLine(s) }}</p>
           <p v-if="s.params.length" class="hint">参数行 {{ s.params.join(' / ') }}</p>
           <p
             v-if="
@@ -101,7 +112,8 @@ const skills = useSkills()
         应用技能等级
       </button>
       <button class="btn ghost lg" @click="go('menu')">返回主界面</button>
-      <span v-if="skills.skillApplied.value" class="hint">已应用，开始战斗时生效。</span>
+      <span v-if="skills.skillApplied.value" class="hint">已应用到当前角色，开始战斗时生效。</span>
+      <span v-else class="hint">只应用上面选中的角色；其他角色保持各自的等级。</span>
     </div>
   </main>
 </template>

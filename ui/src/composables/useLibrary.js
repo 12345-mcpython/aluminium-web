@@ -1,7 +1,7 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '../api'
 import { clampInt } from '../utils/format'
-import { snap, run, error, memberName, setUnboundedRelics as pushUnbounded } from './useSession'
+import { snap, run, error, characters, memberName, setUnboundedRelics as pushUnbounded } from './useSession'
 import { useNav } from './useNav'
 import { useGear } from './useGear'
 
@@ -13,6 +13,14 @@ const slotList = gear.slotList
 
 const slotFilter = ref('')
 const wornFilter = ref('')
+// The combined filter is the server's own: values inside one criterion are alternatives and every active
+// criterion applies together. `filtered` stays null while nothing is asked, so the whole library shows as it is.
+const setFilter = ref([])
+const mainFilter = ref([])
+const subCountFilter = ref([])
+const filtered = ref(null)
+const filterError = ref('')
+let filterSeq = 0
 const editing = ref(null)
 const saveError = ref('')
 const confirmId = ref(0)
@@ -211,35 +219,219 @@ const total = computed(() => library.value.length)
 const wornCount = computed(() => library.value.filter(worn).length)
 const slotCount = (slot) => library.value.filter((item) => item.slot === slot).length
 
-const pieces = computed(() =>
-  library.value.filter((item) => {
-    if (slotFilter.value && item.slot !== slotFilter.value) return false
-    if (wornFilter.value === 'worn') return worn(item)
-    if (wornFilter.value === 'free') return !worn(item)
-    return true
-  })
+// What the screen shows: the server's answer while a criterion is set, the whole library otherwise.
+const pieces = computed(() => filtered.value || library.value)
+
+// ---------------------------------------------------------- engine values
+
+// The numbers on a piece are the engine's own, and every piece that still needs them is asked for in ONE
+// call. A piece is asked once per shape it has (set, slot, star, level, main and subs), so a filter that
+// shows the same piece again costs nothing and an edited piece is asked again. The server refuses the
+// whole batch when one piece cannot be built, so that case falls back to asking piece by piece and only
+// the piece the engine cannot build is left without numbers.
+const valueCache = ref({})
+let valueBusy = false
+let valueAgain = false
+
+const shapeOf = (item) =>
+  JSON.stringify([item.setId, item.slot, item.star, item.level, item.main, item.subs])
+
+// One piece at a time, a few at once: the fallback for a refused batch.
+async function askOneByOne(jobs) {
+  const out = {}
+  let at = 0
+  const worker = async () => {
+    while (at < jobs.length) {
+      const job = jobs[at++]
+      try {
+        out[job.id] = await api.relicPreview(job.id)
+      } catch (refused) {
+        out[job.id] = null
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
+  return out
+}
+
+async function askValues(items) {
+  // One batch at a time; whatever changed meanwhile is asked for when it lands.
+  if (valueBusy) {
+    valueAgain = true
+    return
+  }
+  const jobs = []
+  const seen = new Set()
+  for (const item of items) {
+    const shape = shapeOf(item)
+    const known = valueCache.value[item.id]
+    if (known && known.shape === shape) continue
+    if (seen.has(item.id)) continue
+    seen.add(item.id)
+    jobs.push({ id: item.id, shape })
+  }
+  if (!jobs.length) return
+
+  valueBusy = true
+  try {
+    let answers
+    try {
+      answers = await api.relicPreviews(jobs.map((job) => job.id))
+    } catch (refused) {
+      answers = await askOneByOne(jobs)
+    }
+    const next = { ...valueCache.value }
+    for (const job of jobs) {
+      const answer = answers ? answers[String(job.id)] : null
+      next[job.id] = { shape: job.shape, preview: answer === undefined ? null : answer }
+    }
+    valueCache.value = next
+  } finally {
+    valueBusy = false
+    if (valueAgain) {
+      valueAgain = false
+      askValues(pieces.value)
+    }
+  }
+}
+
+// What the engine built for the pieces on screen, by library id. A piece whose shape changed since its
+// answer is left out until the new answer lands.
+const pieceValues = computed(() => {
+  const map = new Map()
+  for (const item of pieces.value) {
+    const known = valueCache.value[item.id]
+    if (known && known.shape === shapeOf(item)) map.set(item.id, known.preview)
+  }
+  return map
+})
+
+const mainValue = (item) => {
+  const built = pieceValues.value.get(item.id)
+  return built && built.main ? gear.affixText(built.main) : ''
+}
+
+const subValue = (item, index) => {
+  const built = pieceValues.value.get(item.id)
+  return built && built.subs && built.subs[index] ? gear.affixText(built.subs[index]) : ''
+}
+
+// What the filter may ask about. The main attributes are the union the catalog allows on any slot at any
+// star, so every chip carries a value the server accepts.
+const mainStatOptions = computed(() => {
+  const seen = new Set()
+  if (!catalog.value) return []
+  for (const bySlot of Object.values(catalog.value.mainAttributes || {})) {
+    for (const list of Object.values(bySlot || {})) {
+      for (const type of list) seen.add(type)
+    }
+  }
+  return [...seen]
+})
+
+// The sets the filter may ask about, split by the largest piece count the set's own effects need: a set
+// that has a four-piece effect, and one that only ever asks for two. Both groups are still one criterion
+// on the wire, so picking across them stays "any of".
+const setGroups = computed(() => {
+  const groups = [
+    { key: '2', label: '2 件套', sets: [] },
+    { key: '4', label: '4 件套', sets: [] }
+  ]
+  const rest = { key: 'other', label: '其他', sets: [] }
+  for (const set of catalog.value ? catalog.value.sets : []) {
+    const need = (set.effects || []).reduce((top, effect) => Math.max(top, Number(effect.require) || 0), 0)
+    const group = groups.find((one) => one.key === String(need)) || rest
+    group.sets.push(set)
+  }
+  return [...groups, rest].filter((group) => group.sets.length)
+})
+
+const subCountOptions = [0, 1, 2, 3, 4]
+
+const activeFilters = computed(
+  () =>
+    Boolean(slotFilter.value) ||
+    Boolean(wornFilter.value) ||
+    setFilter.value.length > 0 ||
+    mainFilter.value.length > 0 ||
+    subCountFilter.value.length > 0
 )
 
-// Who a piece may be put on: the party the next battle is built with, which is exactly whom the server accepts.
+// Two quick edits ask two questions; only the answer to the LAST one may land on screen.
+async function runFilter() {
+  const seq = ++filterSeq
+  if (!activeFilters.value) {
+    filtered.value = null
+    filterError.value = ''
+    return
+  }
+  const query = {
+    setIds: setFilter.value.length ? [...setFilter.value] : null,
+    slots: slotFilter.value ? [slotFilter.value] : null,
+    subCounts: subCountFilter.value.length ? [...subCountFilter.value] : null,
+    mainStats: mainFilter.value.length ? [...mainFilter.value] : null,
+    worn: wornFilter.value || 'all'
+  }
+  try {
+    const answer = await api.filterRelics(query)
+    if (seq !== filterSeq) return
+    filtered.value = Array.isArray(answer) ? answer : []
+    filterError.value = ''
+  } catch (refused) {
+    if (seq !== filterSeq) return
+    filtered.value = []
+    filterError.value = refused.message
+  }
+}
+
+// The library changed under the filter (a piece saved, equipped or removed), so its answer is stale.
+watch(library, () => {
+  if (activeFilters.value) runFilter()
+})
+
+// The numbers are asked for only while the library is on screen: no other screen shows them.
+const { view } = useNav()
+watch(
+  [pieces, view],
+  ([list, screen]) => {
+    if (screen === 'library') askValues(list)
+  },
+  { immediate: true }
+)
+
+function toggleIn(list, value) {
+  const at = list.value.indexOf(value)
+  if (at >= 0) list.value.splice(at, 1)
+  else list.value.push(value)
+  runFilter()
+}
+
+const toggleSet = (id) => toggleIn(setFilter, Number(id))
+const toggleMain = (type) => toggleIn(mainFilter, type)
+const toggleSubCount = (count) => toggleIn(subCountFilter, Number(count))
+
+// Who a piece may be put on: every created character, in the party or not, which is exactly whom the
+// server accepts. Each copy wears its own pieces, so two copies of one template are told apart by their id.
 const wearers = computed(() =>
-  (snap.value ? snap.value.loadouts || [] : []).map((member) => ({
-    cid: member.cid,
-    name: memberName(member.cid)
+  characters.value.map((one) => ({
+    id: one.id,
+    cid: one.cid,
+    name: memberName(one.id)
   }))
 )
 
-const wearerName = (cid) => (cid === null || cid === undefined ? '' : memberName(cid))
+const wearerName = (id) => (id === null || id === undefined ? '' : memberName(id))
 
-// What one member wears, read the way the server states it: the loadout names the library ids.
-const wornPieces = (cid) => {
-  const member = (snap.value ? snap.value.loadouts || [] : []).find((one) => one.cid === cid)
+// What one created character wears, read the way the server states it: the character names the library ids.
+const wornPieces = (id) => {
+  const member = characters.value.find((one) => one.id === id)
   if (!member) return []
   return (member.relicIds || [])
-    .map((id) => library.value.find((item) => item.id === id))
+    .map((relicId) => library.value.find((item) => item.id === relicId))
     .filter(Boolean)
 }
 
-const pieceIn = (cid, slot) => wornPieces(cid).find((item) => item.slot === slot) || null
+const pieceIn = (id, slot) => wornPieces(id).find((item) => item.slot === slot) || null
 
 // Every saved piece in one slot, in id order, for a screen that puts one of them on a member.
 const piecesIn = (slot) => library.value.filter((item) => item.slot === slot)
@@ -249,6 +441,11 @@ async function openLibrary() {
   if (!(await gear.loadCatalog())) return
   slotFilter.value = ''
   wornFilter.value = ''
+  setFilter.value = []
+  mainFilter.value = []
+  subCountFilter.value = []
+  filtered.value = null
+  filterError.value = ''
   confirmId.value = 0
   equipFor.value = 0
   closeEditor()
@@ -257,10 +454,21 @@ async function openLibrary() {
 
 function pickSlot(slot) {
   slotFilter.value = slot
+  runFilter()
 }
 
 function pickWorn(kind) {
   wornFilter.value = kind
+  runFilter()
+}
+
+function clearFilters() {
+  slotFilter.value = ''
+  wornFilter.value = ''
+  setFilter.value = []
+  mainFilter.value = []
+  subCountFilter.value = []
+  runFilter()
 }
 
 // ------------------------------------------------------------------ editor
@@ -340,8 +548,8 @@ function toggleEquipFor(id) {
   confirmId.value = 0
 }
 
-async function equip(id, cid) {
-  const ok = await run(() => api.equipRelic(id, cid))
+async function equip(id, characterId) {
+  const ok = await run(() => api.equipRelic(id, characterId))
   if (ok) equipFor.value = 0
   return ok
 }
@@ -406,6 +614,20 @@ export function useLibrary() {
     editSubLevel,
     editSubLevelLive,
     setUnboundedRelics,
+    setFilter,
+    mainFilter,
+    subCountFilter,
+    filterError,
+    activeFilters,
+    setGroups,
+    mainStatOptions,
+    subCountOptions,
+    mainValue,
+    subValue,
+    toggleSet,
+    toggleMain,
+    toggleSubCount,
+    clearFilters,
     openLibrary,
     pickSlot,
     pickWorn,

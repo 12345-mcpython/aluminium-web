@@ -1,8 +1,9 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useNav } from '../composables/useNav'
 import { fmt } from '../utils/format'
 
-const emit = defineEmits(['back'])
+const { go } = useNav()
 const CAPTURE_ID = '20261221_190958_458'
 
 const report = ref(null)
@@ -328,7 +329,7 @@ function rawSummary(e) {
 <template>
   <main class="page report">
     <header class="panel rhead">
-      <button class="btn ghost" @click="emit('back')">← 返回主界面</button>
+      <button class="btn ghost" @click="go('menu')">← 返回主界面</button>
       <h1 class="title">战斗记录 <small class="mono">{{ CAPTURE_ID }}</small></h1>
       <a class="btn sm" :href="'/captures/' + CAPTURE_ID + '/events.jsonl.gz'" download>下载原始录制 (gzip)</a>
     </header>

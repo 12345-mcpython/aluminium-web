@@ -1,5 +1,5 @@
 <script setup>
-import { elLabel, elStyle, whole } from '../utils/format'
+import { elLabel, elStyle, whole, whoLabel } from '../utils/format'
 
 defineProps({
   unit: { type: Object, required: true }
@@ -17,7 +17,7 @@ const statText = (row) =>
     <div class="sheet">
       <div class="sheet-head">
         <h2 class="title">
-          {{ unit.nameCn || unit.name }}
+          {{ whoLabel(unit) }}
           <span v-if="unit.element" class="el" :style="elStyle(unit.element)">{{ elLabel(unit.element) }}</span>
           <span v-if="unit.toughnessElement" class="el" :style="elStyle(unit.toughnessElement)">
             {{ elLabel(unit.toughnessElement) }}
