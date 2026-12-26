@@ -239,6 +239,55 @@ public class ReliquaryArchiveTest {
     }
 
     @Test
+    public void archivedMemospriteLevelsImportIntoTheCharacterAndExposeEditableSkillRows() {
+        String archive = """
+                {
+                  "source": "reliquary_archiver",
+                  "characters": [{
+                    "id": "1409", "level": 80, "eidolon": 0,
+                    "skills": {"basic": 1, "skill": 1, "ult": 1, "talent": 1},
+                    "memosprite": {"skill": 7, "talent": 8}
+                  }],
+                  "light_cones": [],
+                  "relics": []
+                }
+                """;
+        BattleRuntime runtime = new BattleRuntime(new EventStream());
+        try {
+            Snapshot imported = runtime.importAccount(account(archive), "append");
+            Views.CharacterView hyacine = imported.characters().stream()
+                    .filter(copy -> copy.cid() == 1409).findFirst().orElseThrow();
+            Assertions.assertEquals(7, hyacine.skillLevels().get("SUMMON_SKILL"));
+            Assertions.assertEquals(8, hyacine.skillLevels().get("SUMMON_TALENT"));
+            Assertions.assertEquals(1, hyacine.skillLevels().get("COMMON"));
+
+            Views.SkillBookView book = runtime.skills(1409, hyacine.skillLevels());
+            Views.SkillRowView skill = book.skills().stream()
+                    .filter(row -> "SUMMON_SKILL".equals(row.slot())).findFirst().orElseThrow();
+            Views.SkillRowView talent = book.skills().stream()
+                    .filter(row -> "SUMMON_TALENT".equals(row.slot())).findFirst().orElseThrow();
+            Assertions.assertEquals(7, skill.level());
+            Assertions.assertEquals(8, talent.level());
+            Assertions.assertEquals(10, skill.maxLevel());
+            Assertions.assertEquals(10, talent.maxLevel());
+            Assertions.assertEquals("忆灵技", skill.slotLabel());
+            Assertions.assertEquals("忆灵天赋", talent.slotLabel());
+            Assertions.assertTrue(skill.equipped());
+            Assertions.assertTrue(talent.equipped());
+            Assertions.assertNotEquals(skill.dataSlot(), talent.dataSlot());
+
+            Snapshot refusedBefore = runtime.state();
+            String outOfRange = archive.replace("\"skill\": 7", "\"skill\": 11");
+            IllegalArgumentException refused = Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> runtime.importAccount(account(outOfRange), "append"));
+            Assertions.assertTrue(refused.getMessage().contains("SUMMON_SKILL level must be 1-10"));
+            Assertions.assertEquals(refusedBefore, runtime.state(), "a refused archive changes nothing");
+        } finally {
+            runtime.destroy();
+        }
+    }
+
+    @Test
     public void malformedArchiveValuesAreRefusedWithTheirRelicIndex() {
         JsonMapper mapper = JsonMapper.builder().build();
         JsonNode badMain = mapper.readTree(ARCHIVE.replace("Energy Regeneration Rate", "Imaginary Main"));
