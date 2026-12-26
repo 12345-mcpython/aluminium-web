@@ -18,6 +18,7 @@ import com.laosun.web.battle.Views.PreviewView;
 import com.laosun.web.battle.Views.RelicFilterRequest;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicPreview;
+import com.laosun.web.battle.Views.RelicPreviewsRequest;
 import com.laosun.web.battle.Views.RelicRequest;
 import com.laosun.web.battle.Views.RosterView;
 import com.laosun.web.battle.Views.SettingsRequest;
@@ -343,6 +344,20 @@ public class BattleController {
     @GetMapping("/relics/{id}/preview")
     public RelicPreview relicPreview(@PathVariable int id) {
         return runtime.relicPreview(id);
+    }
+
+    /**
+     * Builds every requested saved relic with the engine in one read-only call.
+     *
+     * @param body the saved relic ids, in the order the page wants the map entries
+     * @return id to engine preview; duplicate ids occur once
+     */
+    @PostMapping("/relics/preview")
+    public Map<Integer, RelicPreview> relicPreviews(@RequestBody RelicPreviewsRequest body) {
+        if (body == null) {
+            throw new IllegalArgumentException("a list of relic ids is required");
+        }
+        return runtime.relicPreviews(body.ids());
     }
 
     /** Equips one saved relic on one created character for the next battle. */

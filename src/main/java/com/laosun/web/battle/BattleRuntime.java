@@ -777,9 +777,41 @@ public class BattleRuntime implements DisposableBean {
     public RelicPreview relicPreview(int id) {
         return run(() -> {
             ensureConfigured();
-            RelicLibraryItemView item = relicLibrary.get(relicIndex(id));
-            return EquipmentPreview.previewRelic(RelicLibrary.request(item), unboundedRelics);
+            return previewOf(relicLibrary.get(relicIndex(id)));
         });
+    }
+
+    /**
+     * Builds several saved relics with the engine in one read-only call, so a page can fetch every preview it
+     * needs without one request per piece. Duplicate ids are answered once; the result keeps first-request order.
+     * Every id must exist and every piece must be buildable, otherwise the whole call is refused without changing
+     * anything.
+     *
+     * @param ids the saved relic ids to preview, in the desired result order
+     * @return id to engine main and sub-attribute values, in first-request order
+     */
+    public Map<Integer, RelicPreview> relicPreviews(List<Integer> ids) {
+        return run(() -> {
+            ensureConfigured();
+            if (ids == null) {
+                throw new IllegalArgumentException("a list of relic ids is required");
+            }
+            Map<Integer, RelicPreview> out = new LinkedHashMap<>();
+            for (Integer id : ids) {
+                if (id == null) {
+                    throw new IllegalArgumentException("a relic preview id cannot be null");
+                }
+                if (out.containsKey(id)) {
+                    continue;
+                }
+                out.put(id, previewOf(relicLibrary.get(relicIndex(id))));
+            }
+            return java.util.Collections.unmodifiableMap(out);
+        });
+    }
+
+    private RelicPreview previewOf(RelicLibraryItemView item) {
+        return EquipmentPreview.previewRelic(RelicLibrary.request(item), unboundedRelics);
     }
 
     /**

@@ -435,6 +435,10 @@ public final class Views {
                                      List<String> mainStats, String worn) {
     }
 
+    /** The saved relics a page wants engine previews for in one batch. */
+    public record RelicPreviewsRequest(List<Integer> ids) {
+    }
+
     /**
      * One created character and its non-relic fields, as a request; a null level means the picked level.
      * Relics are not accepted here: they exist only in the relic library and are equipped through its commands.
