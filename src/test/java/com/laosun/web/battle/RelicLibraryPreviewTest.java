@@ -126,4 +126,37 @@ public class RelicLibraryPreviewTest {
             runtime.destroy();
         }
     }
+
+    @Test
+    public void aBatchPreviewsEachRequestedPieceOnceAndChangesNothing(@TempDir Path directory) throws Exception {
+        Path file = directory.resolve("web-state.json");
+        BattleRuntime runtime = new BattleRuntime(new EventStream(), new BattleStateStore(file));
+        try {
+            runtime.addRelic(HEAD);
+            runtime.addRelic(HAND);
+            runtime.addRelic(BODY);
+            Snapshot before = runtime.state();
+            String savedBefore = Files.readString(file);
+
+            Map<Integer, RelicPreview> batch = runtime.relicPreviews(List.of(3, 1, 2, 1));
+
+            Assertions.assertEquals(List.of(3, 1, 2), List.copyOf(batch.keySet()),
+                    "the result follows first-request order and duplicate ids are answered once");
+            Assertions.assertEquals(runtime.relicPreview(3), batch.get(3));
+            Assertions.assertEquals(runtime.relicPreview(1), batch.get(1));
+            Assertions.assertEquals(runtime.relicPreview(2), batch.get(2));
+            Assertions.assertEquals(3, batch.size());
+            Assertions.assertEquals(Map.of(), runtime.relicPreviews(List.of()));
+            Assertions.assertEquals(before, runtime.state(), "a batch preview changes neither library nor loadouts");
+            Assertions.assertEquals(savedBefore, Files.readString(file), "a batch preview writes no save");
+
+            IllegalArgumentException missing = Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> runtime.relicPreviews(List.of(1, 999)));
+            Assertions.assertTrue(missing.getMessage().contains("no such saved relic: 999"));
+            Assertions.assertEquals(before, runtime.state(), "a refused batch changes nothing");
+            Assertions.assertThrows(IllegalArgumentException.class, () -> runtime.relicPreviews(null));
+        } finally {
+            runtime.destroy();
+        }
+    }
 }
