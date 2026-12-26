@@ -9,6 +9,7 @@ import com.laosun.aluminium.enums.SkillEffectType;
 import com.laosun.aluminium.enums.SkillType;
 import com.laosun.aluminium.model.Translate;
 import com.laosun.core.BattleSession;
+import com.laosun.core.MemospriteLevels;
 import com.laosun.web.battle.Views.SkillBookView;
 import com.laosun.web.battle.Views.SkillRowView;
 
@@ -94,6 +95,29 @@ final class SkillBook {
                         row.stanceList() == null ? 0 : row.stanceList().spread(),
                         row.spNeed(), row.spBase(), row.bpAdd()));
             });
+        }
+        Map<SkillType, Integer> memospriteBases = MemospriteLevels.baseLevels(cid);
+        Map<SkillType, Integer> memospriteMaximums = MemospriteLevels.maxLevels(cid);
+        for (SkillType kind : List.of(SkillType.SUMMON_SKILL, SkillType.SUMMON_TALENT)) {
+            Integer base = memospriteBases.get(kind);
+            if (base == null) {
+                continue;
+            }
+            int top = memospriteMaximums.getOrDefault(kind, 0);
+            int level = levels == null || levels.get(kind) == null ? base : levels.get(kind);
+            boolean art = kind == SkillType.SUMMON_SKILL;
+            skills.add(new SkillRowView(
+                    kind.name(),
+                    PlainText.skillName(kind),
+                    art ? -1 : -2,
+                    true,
+                    "",
+                    art ? "忆灵技等级" : "忆灵天赋等级",
+                    "", kind.name(), "", "",
+                    level, top,
+                    art ? "作用于该角色忆灵的主动技能（忆灵技）等级。"
+                            : "作用于该角色忆灵的被动技能（忆灵天赋）等级。",
+                    List.of(), 0, 0, 0, null, null, null));
         }
         return new SkillBookView(cid, hero.getName(), hero.getLevel(), List.copyOf(skills));
     }

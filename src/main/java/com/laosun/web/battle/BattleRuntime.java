@@ -649,13 +649,14 @@ public class BattleRuntime implements DisposableBean {
             int characterCursor = nextCharacterId;
             for (ReliquaryArchive.ArchivedCharacter entry : archive.characters()) {
                 rosterChoice(entry.cid());
-                Loadouts.levelsOf(entry.skillLevels());
+                Map<SkillType, Integer> requestedLevels = Loadouts.levelsOf(entry.skillLevels());
                 if (entry.exRank() && !ExRanks.exists(entry.cid())) {
                     throw new IllegalArgumentException("character " + entry.cid()
                             + " has no 奇缘星魂 to equip");
                 }
-                new BattleSession.Loadout(entry.cid(), entry.level(), null, List.of(), entry.exRank(),
-                        entry.eidolonRank());
+                BattleSession.Loadout loadout = new BattleSession.Loadout(entry.cid(), entry.level(), null,
+                        List.of(), entry.exRank(), entry.eidolonRank());
+                BattleSession.characterOf(loadout, requestedLevels);
                 int id = characterCursor++;
                 copiesByTemplate.put(entry.cid(), id);
                 importedCharacters.add(new StoredCharacter(id, entry.cid(), entry.level(), entry.weapon(),

@@ -74,6 +74,10 @@ final class ReliquaryArchive {
             "talent", "TALENT",
             "elation", "ELATION_SKILL");
 
+    private static final Map<String, String> MEMOSPRITE_SKILLS = Map.of(
+            "skill", "SUMMON_SKILL",
+            "talent", "SUMMON_TALENT");
+
     /** One character copy read from the archive. */
     record ArchivedCharacter(int cid, int level, int eidolonRank, boolean exRank,
                              Map<String, Integer> skillLevels, WeaponRequest weapon) {
@@ -240,6 +244,21 @@ final class ReliquaryArchive {
                     throw new IllegalArgumentException("skill " + mapping.getKey() + " level is not a number");
                 }
                 levels.put(mapping.getValue(), value.asInt());
+            }
+        }
+        JsonNode memosprite = node.get("memosprite");
+        if (memosprite != null && !memosprite.isNull()) {
+            if (!memosprite.isObject()) {
+                throw new IllegalArgumentException("memosprite is not an object");
+            }
+            for (Map.Entry<String, String> mapping : MEMOSPRITE_SKILLS.entrySet()) {
+                JsonNode value = memosprite.get(mapping.getKey());
+                if (value != null) {
+                    if (!value.isNumber()) {
+                        throw new IllegalArgumentException("memosprite " + mapping.getKey() + " level is not a number");
+                    }
+                    levels.put(mapping.getValue(), value.asInt());
+                }
             }
         }
         Loadouts.levelsOf(levels);

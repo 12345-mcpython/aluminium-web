@@ -474,8 +474,8 @@ final class PlainText {
             case MAZE -> "地图普攻";
             case TECHNIQUE -> "秘技";
             case ENHANCED_BASIC -> "强化普攻";
-            case SUMMON_SKILL -> "召唤物技能";
-            case SUMMON_TALENT -> "召唤物天赋";
+            case SUMMON_SKILL -> "忆灵技";
+            case SUMMON_TALENT -> "忆灵天赋";
             case ELATION_SKILL -> "欢愉技";
             case ELATION_EXTRA -> "欢愉额外技";
         };
