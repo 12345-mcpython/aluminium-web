@@ -7,6 +7,7 @@ import com.laosun.web.battle.Views.SkillRowView;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 /** Data-only skill rows without a player slot must not break the readable kit of the whole roster. */
@@ -34,7 +35,7 @@ public class SkillBookTest {
 
     @Test
     public void anUnmappedRowIsReadableBesideARequestedLevelForARealSkill() {
-        SkillBookView book = SkillBook.of(1015, Map.of(SkillType.COMMON, 4));
+        SkillBookView book = SkillBook.of(1015, Map.of(SkillType.COMMON, 4, SkillType.SKILL, 6));
 
         SkillRowView common = book.skills().stream()
                 .filter(row -> "COMMON".equals(row.slot())).findFirst().orElseThrow();
@@ -42,10 +43,44 @@ public class SkillBookTest {
         Assertions.assertTrue(common.equipped());
 
         SkillRowView extra = book.skills().stream()
-                .filter(row -> row.slot() == null && row.dataSlot() == 9).findFirst().orElseThrow();
+                .filter(row -> row.dataSlot() == 9).findFirst().orElseThrow();
         Assertions.assertEquals("End", extra.name());
-        Assertions.assertEquals(1, extra.level());
-        Assertions.assertFalse(extra.equipped());
+        Assertions.assertEquals("SKILL", extra.slot(), "the enhanced skill row edits the Skill slot's level");
+        Assertions.assertEquals(6, extra.level(), book.skills().stream()
+                .map(row -> row.dataSlot() + ":" + row.slot() + ":" + row.level() + ":" + row.equipped()).toList().toString());
+        Assertions.assertTrue(extra.equipped(), "it shares the carried Skill slot rather than a new slot");
         Assertions.assertEquals("", extra.slotLabel());
+    }
+
+    @Test
+    public void enhancedFormsShareTheLevelOfTheSkillTheyEnhance() {
+        SkillBookView rappa = SkillBook.of(1317, Map.of(
+                SkillType.COMMON, 6, SkillType.SKILL, 8, SkillType.ULTRA, 9));
+        SkillRowView enhancedBasic = rappa.skills().stream()
+                .filter(row -> row.dataSlot() == 8).findFirst().orElseThrow();
+        Assertions.assertEquals("COMMON", enhancedBasic.slot());
+        Assertions.assertEquals("强化普攻", enhancedBasic.slotLabel());
+        Assertions.assertEquals(6, enhancedBasic.level());
+        Assertions.assertTrue(enhancedBasic.equipped());
+        SkillRowView enhancedBasicVariant = rappa.skills().stream()
+                .filter(row -> row.dataSlot() == 10).findFirst().orElseThrow();
+        Assertions.assertEquals("COMMON", enhancedBasicVariant.slot());
+        Assertions.assertEquals(6, enhancedBasicVariant.level());
+        for (int slot : List.of(14, 15, 16, 17)) {
+            SkillRowView enhancedUltimate = rappa.skills().stream()
+                    .filter(row -> row.dataSlot() == slot).findFirst().orElseThrow();
+            Assertions.assertEquals("ULTRA", enhancedUltimate.slot());
+            Assertions.assertEquals(9, enhancedUltimate.level());
+        }
+
+        SkillBookView blade = SkillBook.of(1205, Map.of(
+                SkillType.COMMON, 5, SkillType.SKILL, 8, SkillType.ULTRA, 8, SkillType.TALENT, 8));
+        SkillRowView forestOfSwords = blade.skills().stream()
+                .filter(row -> row.dataSlot() == 8).findFirst().orElseThrow();
+        Assertions.assertEquals("Forest of Swords", forestOfSwords.name());
+        Assertions.assertEquals("COMMON", forestOfSwords.slot());
+        Assertions.assertEquals("强化普攻", forestOfSwords.slotLabel());
+        Assertions.assertEquals(5, forestOfSwords.level());
+        Assertions.assertTrue(forestOfSwords.equipped());
     }
 }
