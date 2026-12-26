@@ -39,7 +39,7 @@ public final class Views {
                            int brokenTurns, boolean ultReady, List<StateView> states,
                            double toughness, double maxToughness, int toughnessBars, boolean broken,
                            String element, String toughnessElement, List<String> weaknesses,
-                           List<StatView> stats) {
+                           List<StatView> stats, String path) {
     }
 
     /**
@@ -95,7 +95,7 @@ public final class Views {
      * @param name its name, as the camps draw it
      * @param on   whether its technique is declared for the next battle
      */
-    public record TechniqueView(int characterId, int cid, String name, String nameCn, boolean on) {
+    public record TechniqueView(int characterId, int cid, String name, String nameCn, boolean on, String path) {
     }
 
     /**
@@ -277,12 +277,12 @@ public final class Views {
     public record CharacterView(int id, int cid, int level, Integer weaponId, Integer weaponLevel,
                                 boolean weaponPromoted, Integer weaponRank, List<Integer> relicIds,
                                 Map<String, Integer> skillLevels, boolean exRank, int eidolonRank,
-                                String name, String nameCn, boolean inParty, boolean techniqueOn) {
+                                String name, String nameCn, boolean inParty, boolean techniqueOn, String path) {
     }
 
     /** One party member's equippable 奇缘星魂, for the settings screen. */
     public record ExRankChoiceView(int characterId, int cid, String name, String nameCn, String rankName,
-                                   String rankDesc, boolean on) {
+                                   String rankDesc, boolean on, String path) {
     }
 
     /**
@@ -294,7 +294,7 @@ public final class Views {
      * @param element its element, upper-cased for the row
      * @param rarity  4 or 5 stars, as the content states
      */
-    public record RosterView(int id, String name, String nameCn, String element, int rarity) {
+    public record RosterView(int id, String name, String nameCn, String element, int rarity, String path) {
     }
 
     /**

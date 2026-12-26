@@ -1600,7 +1600,7 @@ public class BattleRuntime implements DisposableBean {
         for (int id : party) {
             StoredCharacter copy = character(id);
             out.add(new TechniqueView(id, copy.cid(), englishName(copy.cid()), Names.of(copy.cid()),
-                    copy.techniqueOn()));
+                    copy.techniqueOn(), pathName(copy.cid())));
         }
         return out;
     }
@@ -1637,7 +1637,7 @@ public class BattleRuntime implements DisposableBean {
                 weapon != null && weapon.promoted(),
                 weapon == null ? null : weapon.rank(),
                 relicIdsFor(copy.id()), copy.skillLevels(), copy.exRank(), copy.eidolonRank(),
-                name, Names.of(copy.cid()), party.contains(copy.id()), copy.techniqueOn());
+                name, Names.of(copy.cid()), party.contains(copy.id()), copy.techniqueOn(), pathName(copy.cid()));
     }
 
     private String englishName(int cid) {
@@ -1649,6 +1649,15 @@ public class BattleRuntime implements DisposableBean {
         return "#" + cid;
     }
 
+    private static String pathName(int cid) {
+        for (PartyPicker.Choice choice : PartyPicker.roster()) {
+            if (choice.id() == cid) {
+                return choice.path();
+            }
+        }
+        return "";
+    }
+
     /** The EX ranks the current party can equip, with their current switch. */
     private List<ExRankChoiceView> exRanks() {
         List<ExRankChoiceView> out = new ArrayList<>();
@@ -1657,7 +1666,7 @@ public class BattleRuntime implements DisposableBean {
             ExRanks.ExRank rank = ExRanks.of(copy.cid());
             if (rank != null) {
                 out.add(new ExRankChoiceView(id, copy.cid(), englishName(copy.cid()), Names.of(copy.cid()),
-                        rank.name().chinese(), rank.desc().chinese(), copy.exRank()));
+                        rank.name().chinese(), rank.desc().chinese(), copy.exRank(), pathName(copy.cid())));
             }
         }
         return out;
@@ -1701,12 +1710,14 @@ public class BattleRuntime implements DisposableBean {
             extraActionsLeft = s.extraActionsRemaining(foe);
         }
         String element = "";
+        String path = "";
         // A character is drawn by its English name in the camps and in the battle log; its Chinese name is in
         // the data, and an enemy or a summon already carries a Chinese one.
         String nameCn = "";
         if (who instanceof Character hero) {
             element = name(hero.getElement());
             nameCn = Names.of(hero.getCid());
+            path = pathName(hero.getCid());
         }
         return new UnitView(camp, index, who.getName(), nameCn, who.isDeath(),
                 who.getCurrentHp(), who.getMaxHp(), who.getShield(),
@@ -1719,7 +1730,7 @@ public class BattleRuntime implements DisposableBean {
                 attribute(who, AttributeType.DEFENCE),
                 s.brokenTurnsLeft(who), s.ultimateReady(who), PlainText.states(who),
                 toughness, maxToughness, toughnessBars, broken,
-                element, toughnessElement, weaknesses, PlainText.stats(who));
+                element, toughnessElement, weaknesses, PlainText.stats(who), path);
     }
 
     /** An element as the data spells it, or empty for "this unit has none" - which is a fact, not a failure. */

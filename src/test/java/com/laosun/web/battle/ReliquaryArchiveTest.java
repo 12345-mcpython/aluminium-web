@@ -170,6 +170,7 @@ public class ReliquaryArchiveTest {
                     .filter(copy -> copy.cid() == 1002).findFirst().orElseThrow();
             Assertions.assertTrue(danHeng.id() > 3);
             Assertions.assertFalse(danHeng.inParty());
+            Assertions.assertEquals("Hunt", danHeng.path());
             Assertions.assertEquals(70, danHeng.level());
             Assertions.assertEquals(6, danHeng.eidolonRank());
             Assertions.assertEquals(Map.of("COMMON", 3, "SKILL", 4, "ULTRA", 5, "TALENT", 4),
@@ -183,6 +184,7 @@ public class ReliquaryArchiveTest {
             Views.CharacterView jingYuan = imported.characters().stream()
                     .filter(copy -> copy.cid() == 1204).findFirst().orElseThrow();
             Assertions.assertEquals(60, jingYuan.level());
+            Assertions.assertEquals("Erudition", jingYuan.path());
             Assertions.assertTrue(jingYuan.exRank(), "the archived affinitive Eidolon becomes the EX-rank switch");
             Assertions.assertEquals(List.of(2), jingYuan.relicIds());
             Assertions.assertEquals(jingYuan.id(), imported.relicLibrary().get(1).equippedBy());
@@ -190,6 +192,7 @@ public class ReliquaryArchiveTest {
             Views.CharacterView silverWolf = imported.characters().stream()
                     .filter(copy -> copy.cid() == 1306).findFirst().orElseThrow();
             Assertions.assertEquals(2, silverWolf.eidolonRank());
+            Assertions.assertEquals("Harmony", silverWolf.path());
             Assertions.assertEquals(Map.of("COMMON", 4, "SKILL", 8, "ULTRA", 8, "TALENT", 8),
                     silverWolf.skillLevels());
             Assertions.assertEquals(List.of(3), silverWolf.relicIds());

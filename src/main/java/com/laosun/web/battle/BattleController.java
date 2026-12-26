@@ -115,7 +115,7 @@ public class BattleController {
     public List<RosterView> roster() {
         return PartyPicker.roster().stream()
                 .map(choice -> new RosterView(choice.id(), choice.name(), Names.of(choice.id()),
-                        choice.element(), choice.rarity()))
+                        choice.element(), choice.rarity(), choice.path()))
                 .toList();
     }
 
