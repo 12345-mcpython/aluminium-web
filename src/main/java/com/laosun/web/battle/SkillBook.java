@@ -69,7 +69,7 @@ final class SkillBook {
                 int rowsCount = row.paramList() == null ? 0 : row.paramList().size();
                 int level = installed != null
                         ? hero.skillLevel(installed)
-                        : declared.getOrDefault(type, 1);
+                        : type == null ? 1 : declared.getOrDefault(type, 1);
                 if (rowsCount > 0) {
                     level = Math.max(1, Math.min(level, rowsCount));
                 }
