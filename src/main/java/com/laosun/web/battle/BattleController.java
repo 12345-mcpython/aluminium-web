@@ -15,6 +15,7 @@ import com.laosun.web.battle.Views.LevelsRequest;
 import com.laosun.web.battle.Views.OrderRequest;
 import com.laosun.web.battle.Views.PartyRequest;
 import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RelicFilterRequest;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicPreview;
 import com.laosun.web.battle.Views.RelicRequest;
@@ -279,6 +280,18 @@ public class BattleController {
     @GetMapping("/relics")
     public List<RelicLibraryItemView> relics() {
         return runtime.relics();
+    }
+
+    /**
+     * Reads only the saved relics matching every active criterion. A criterion's values are alternatives;
+     * criteria with values all intersect.
+     *
+     * @param body the combined filter; an empty body or empty values means no restriction
+     * @return the matching pieces in library order
+     */
+    @PostMapping("/relics/filter")
+    public List<RelicLibraryItemView> filterRelics(@RequestBody(required = false) RelicFilterRequest body) {
+        return runtime.filterRelics(body);
     }
 
     /** Saves one concrete relic piece in the library. */

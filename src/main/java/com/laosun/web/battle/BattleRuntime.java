@@ -22,6 +22,7 @@ import com.laosun.web.battle.Views.ExRankChoiceView;
 import com.laosun.web.battle.Views.LoadoutRequest;
 import com.laosun.web.battle.Views.LogView;
 import com.laosun.web.battle.Views.PreviewView;
+import com.laosun.web.battle.Views.RelicFilterRequest;
 import com.laosun.web.battle.Views.RelicLibraryItemView;
 import com.laosun.web.battle.Views.RelicPreview;
 import com.laosun.web.battle.Views.RelicRequest;
@@ -469,6 +470,20 @@ public class BattleRuntime implements DisposableBean {
         return run(() -> {
             ensureConfigured();
             return List.copyOf(relicLibrary);
+        });
+    }
+
+    /**
+     * Reads only the saved relics matching every active criterion. Alternatives inside one criterion share an
+     * OR; the active criteria intersect. This changes nothing and keeps the library's stable item order.
+     *
+     * @param filter the combined filter, or null for every piece
+     * @return the matching pieces
+     */
+    public List<RelicLibraryItemView> filterRelics(RelicFilterRequest filter) {
+        return run(() -> {
+            ensureConfigured();
+            return RelicFilter.apply(relicLibrary, filter);
         });
     }
 

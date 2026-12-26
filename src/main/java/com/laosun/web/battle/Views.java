@@ -422,6 +422,20 @@ public final class Views {
     }
 
     /**
+     * A combined relic-library filter. Values in one list are alternatives; non-empty lists all apply
+     * together. Null or empty means no restriction for that criterion.
+     *
+     * @param setIds    matching set ids
+     * @param slots     matching engine slot names, e.g. HEAD, HAND, BODY, BOOT, BALL, LINE
+     * @param subCounts matching exact counts of sub-attributes, 0-4
+     * @param mainStats matching main-attribute enum names, e.g. HEALTH, ATTACK_PERCENT
+     * @param worn      {@code worn}, {@code free}, or null/{@code all} for either
+     */
+    public record RelicFilterRequest(List<Integer> setIds, List<String> slots, List<Integer> subCounts,
+                                     List<String> mainStats, String worn) {
+    }
+
+    /**
      * One created character and its non-relic fields, as a request; a null level means the picked level.
      * Relics are not accepted here: they exist only in the relic library and are equipped through its commands.
      *
