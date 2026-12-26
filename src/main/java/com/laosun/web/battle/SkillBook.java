@@ -51,7 +51,9 @@ final class SkillBook {
     static SkillBookView of(int cid, Map<SkillType, Integer> levels) {
         Character hero = BattleSession.characterOf(
                 new BattleSession.Loadout(cid, BattleSession.pickedLevel(), null, List.of()), levels);
-        Map<Integer, com.laosun.aluminium.model.Skill> rows = GameData.DEFAULT.skills().get(cid);
+        boolean enhanced = GameData.DEFAULT.triggerTables().of(cid).isEnhancedSkills();
+        Map<Integer, com.laosun.aluminium.model.Skill> rows =
+                GameData.DEFAULT.skillsFor(cid, enhanced).get(cid);
         Map<SkillType, Integer> declared = TriggerTables.skillLevels(cid);
         Map<SkillType, com.laosun.aluminium.skill.Skill> carried = hero.getSkills();
 
@@ -66,19 +68,27 @@ final class SkillBook {
                     return;
                 }
                 SkillType type = slotOf.get(dataSlot);
-                com.laosun.aluminium.skill.Skill installed = type == null ? null : carried.get(type);
+                SkillType sharedSlot = sharedSlot(type, row);
+                com.laosun.aluminium.skill.Skill installed = sharedSlot == null ? null : carried.get(sharedSlot);
                 int rowsCount = row.paramList() == null ? 0 : row.paramList().size();
+                boolean enhancedForm = type == SkillType.ENHANCED_BASIC || (type == null && sharedSlot != null);
                 int level = installed != null
                         ? hero.skillLevel(installed)
-                        : type == null ? 1 : declared.getOrDefault(type, 1);
-                if (rowsCount > 0) {
+                        : requestedLevel(levels, sharedSlot, declared);
+                if (!enhancedForm && rowsCount > 0) {
                     level = Math.max(1, Math.min(level, rowsCount));
                 }
-                List<Double> params = rowsCount == 0 ? List.of() : row.paramList().get(level - 1);
+                int paramLevel = rowsCount == 0 ? 1 : Math.max(1, Math.min(level, rowsCount));
+                List<Double> params = rowsCount == 0 ? List.of() : row.paramList().get(paramLevel - 1);
+                int maxLevel = rowsCount;
+                if (enhancedForm && installed != null && installed.getData() != null
+                        && installed.getData().getSkills() != null) {
+                    maxLevel = installed.getData().getSkills().size();
+                }
                 SkillEffectType effect = row.skillEffect() == null ? null
                         : SkillEffectType.fromString(row.skillEffect());
                 skills.add(new SkillRowView(
-                        type == null ? null : type.name(),
+                        sharedSlot == null ? null : sharedSlot.name(),
                         type == null ? "" : PlainText.skillName(type),
                         dataSlot,
                         installed != null,
@@ -87,7 +97,7 @@ final class SkillBook {
                         SkillCategory.fromString(row.attackType()).name(),
                         effect == null ? (row.skillEffect() == null ? "" : row.skillEffect()) : effect.name(),
                         row.element() == null ? "" : row.element().getElementName(),
-                        level, rowsCount,
+                        level, maxLevel,
                         GameText.fill(chinese(row.skillIntroduction()), params),
                         params == null ? List.of() : List.copyOf(params),
                         row.stanceList() == null ? 0 : row.stanceList().single(),
@@ -120,6 +130,48 @@ final class SkillBook {
                     List.of(), 0, 0, 0, null, null, null));
         }
         return new SkillBookView(cid, hero.getName(), hero.getLevel(), List.copyOf(skills));
+    }
+
+    /**
+     * The character slot whose level a row shares. Enhanced forms keep the level of the slot they replace;
+     * rows the engine addresses only by data slot still name their base kind through their data attack type.
+     */
+    private static SkillType sharedSlot(SkillType type, com.laosun.aluminium.model.Skill row) {
+        if (type == SkillType.ENHANCED_BASIC) {
+            return SkillType.COMMON;
+        }
+        if (type != null) {
+            return type;
+        }
+        if (row.attackType() == null) {
+            return null;
+        }
+        return switch (row.attackType()) {
+            case "Normal" -> SkillType.COMMON;
+            case "BPSkill" -> SkillType.SKILL;
+            case "Ultra" -> SkillType.ULTRA;
+            default -> null;
+        };
+    }
+
+    private static int requestedLevel(Map<SkillType, Integer> levels, SkillType slot,
+                                      Map<SkillType, Integer> declared) {
+        if (slot == null) {
+            return 1;
+        }
+        if (levels != null) {
+            Integer stated = levels.get(slot);
+            if (stated != null) {
+                return stated;
+            }
+            if (slot == SkillType.COMMON) {
+                stated = levels.get(SkillType.ENHANCED_BASIC);
+                if (stated != null) {
+                    return stated;
+                }
+            }
+        }
+        return declared.getOrDefault(slot, 1);
     }
 
     private static String english(Translate text) {
